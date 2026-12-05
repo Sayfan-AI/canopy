@@ -32,8 +32,10 @@ npm run dev:demo
 Open `http://localhost:5173` (API and webhooks listen on `http://localhost:8787`). Without a config file, `npm run dev` and `npm start` boot in `demo` mode automatically. Once you have a live `~/.config/canopy/config.json`, you can still force demo mode for a single run without touching your config:
 
 ```bash
-npm start -- --demo   # built single-process server in demo mode
-npm run dev:demo      # dev mode (server + Vite) in demo mode
+npm start                      # live mode on http://127.0.0.1:8787 (serves API + built UI)
+npm start -- --demo            # built single-process server in demo mode on port 8787
+PORT=8788 npm start -- --demo  # run demo side-by-side with live on port 8788
+npm run dev:demo               # dev mode (server on 8787 + Vite on 5173) in demo mode
 ```
 
 ## Live Configuration (`~/.config/canopy/config.json`)
