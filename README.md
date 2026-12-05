@@ -10,6 +10,10 @@ Canopy doesn't store history and doesn't mutate your repos or issue tracker. It 
 
 For the full mental model, hybrid chains, marker roll-ups, and agent webhook architecture, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Demo
+
+https://github.com/user-attachments/assets/e0f55bcb-5b6f-4f56-ae1f-87c11ed5b27b
+
 ## Key Concepts
 
 - **Hybrid Umbrella -> Chain -> PR hierarchy**: Supports both 3-level issue hierarchies (Umbrella -> Chain issue -> PR sub-issues) and flat 2-level umbrellas where chains are inferred deterministically from `blocks`/`blockedBy` relations and stacked GitHub base branches. Open PRs without an umbrella group under a synthetic **Ad-hoc PRs** umbrella.
