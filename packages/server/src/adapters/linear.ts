@@ -149,7 +149,7 @@ export class LinearTrackerAdapter implements IssueTrackerAdapter {
       const counts = issueCountsByUmbrella.get(id) ?? { total: 0, done: 0 };
       return {
         key: id,
-        shortName: String(n.title).slice(0, 34),
+        shortName: String(n.title),
         title: n.title,
         description: n.description ? String(n.description).split('\n')[0].slice(0, 200) : '',
         url: n.url,

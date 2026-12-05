@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AttentionItem,
   DependencyChain,
@@ -240,9 +240,21 @@ function statusDotColor(pr: PullRequestNode): string {
 }
 
 export function App() {
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-  );
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = loadJsonStorage<string>('canopy.theme.v1', '');
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+  });
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('canopy.theme.v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [uiScale, setUiScale] = useState<number>(() => {
     const saved = loadJsonStorage<number>(SCALE_STORAGE_KEY, DEFAULT_SCALE);
     return typeof saved === 'number' && saved >= 0.8 && saved <= 1.6 ? saved : DEFAULT_SCALE;
@@ -266,6 +278,48 @@ export function App() {
   const [selection, setSelection] = useState<Selection>({ kind: 'home' });
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = loadJsonStorage<number>('canopy.sidebarWidth.v1', 340);
+    return Number.isFinite(saved) ? Math.min(720, Math.max(240, saved)) : 340;
+  });
+  const [resizingSidebar, setResizingSidebar] = useState(false);
+
+  const startSidebarResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = sidebarWidth;
+      setResizingSidebar(true);
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: MouseEvent) => {
+        const delta = (ev.clientX - startX) / (uiScale || 1);
+        const next = Math.round(Math.min(720, Math.max(240, startWidth + delta)));
+        setSidebarWidth(next);
+      };
+      const onUp = () => {
+        setResizingSidebar(false);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [sidebarWidth, uiScale],
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('canopy.sidebarWidth.v1', JSON.stringify(sidebarWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarWidth]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -506,7 +560,7 @@ export function App() {
               <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5" />
             </svg>
           </button>
-          {snapshot && <span className="mode-pill">{snapshot.mode}</span>}
+          {snapshot?.mode === 'demo' && <span className="mode-pill">{snapshot.mode}</span>}
         </div>
         <div className="topbar-right">
           {attentionItems.length > 0 && (
@@ -560,7 +614,7 @@ export function App() {
           <button
             type="button"
             className="btn"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            onClick={toggleTheme}
             aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             style={{ padding: '5px 8px' }}
@@ -580,7 +634,10 @@ export function App() {
       </header>
 
       <div className="workspace">
-        <aside className={`sidebar ${mobileSidebarOpen ? 'mobile-open' : ''}`}>
+        <aside
+          className={`sidebar ${mobileSidebarOpen ? 'mobile-open' : ''}`}
+          style={{ width: sidebarWidth, flex: `0 0 ${sidebarWidth}px` }}
+        >
           <div className="sidebar-controls">
             <div className="control-row">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -695,7 +752,7 @@ export function App() {
                       onClick={() => selectItem({ kind: 'umbrella', umbrellaKey: u.key })}
                     >
                       <span className="dot" style={{ background: u.color }} />
-                      <span className="tree-label">{u.shortName}</span>
+                      <span className="tree-label" title={u.title}>{u.shortName}</span>
                     </button>
                     {!u.isSynthetic && u.url && (
                       <a
@@ -908,6 +965,16 @@ export function App() {
             </span>
           </div>
         </aside>
+
+        <div
+          className={`sidebar-resizer ${resizingSidebar ? 'resizing' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          title="Drag to resize sidebar (double-click to reset)"
+          onMouseDown={startSidebarResize}
+          onDoubleClick={() => setSidebarWidth(340)}
+        />
 
         <main className="detail-pane">
           {!snapshot && <div className="empty-state">Loading portfolio graph...</div>}

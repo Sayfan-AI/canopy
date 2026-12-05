@@ -367,7 +367,7 @@ export class LinearMcpTrackerAdapter implements IssueTrackerAdapter {
       const st = getStateInfo(n);
       return {
         key: id,
-        shortName: String(n.title ?? id).slice(0, 34),
+        shortName: String(n.title ?? id),
         title: String(n.title ?? id),
         description: n.description ? String(n.description).split('\n')[0].slice(0, 200) : '',
         url: String(n.url ?? ''),
