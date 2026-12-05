@@ -65,6 +65,7 @@ const FILTER_GROUPS: Array<{
 ];
 
 type Selection =
+  | { kind: 'home' }
   | { kind: 'attention' }
   | { kind: 'umbrella'; umbrellaKey: string }
   | { kind: 'chain'; umbrellaKey: string; chainId: string }
@@ -255,7 +256,7 @@ export function App() {
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [expandedUmbrellas, setExpandedUmbrellas] = useState<Record<string, boolean>>({});
   const [expandedChains, setExpandedChains] = useState<Record<string, boolean>>({});
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selection, setSelection] = useState<Selection>({ kind: 'home' });
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -294,9 +295,6 @@ export function App() {
         }
         setExpandedUmbrellas(initUmb);
         setExpandedChains(initChain);
-        if (data.umbrellas[0]) {
-          setSelection({ kind: 'umbrella', umbrellaKey: data.umbrellas[0].key });
-        }
       })
       .catch(() => {});
 
@@ -401,17 +399,42 @@ export function App() {
   }
 
   const selectedUmbrella: UmbrellaNode | undefined = useMemo(() => {
-    if (!snapshot || !selection || selection.kind === 'attention') return visibleUmbrellas[0];
-    return snapshot.umbrellas.find((u) => u.key === selection.umbrellaKey) ?? visibleUmbrellas[0];
-  }, [snapshot, selection, visibleUmbrellas]);
+    if (!snapshot || selection.kind === 'home' || selection.kind === 'attention') return undefined;
+    return snapshot.umbrellas.find((u) => u.key === selection.umbrellaKey);
+  }, [snapshot, selection]);
 
   const selectedChain: DependencyChain | undefined =
-    selection?.kind === 'chain' && selectedUmbrella
+    selection.kind === 'chain' && selectedUmbrella
       ? selectedUmbrella.chains.find((c) => c.id === selection.chainId)
       : undefined;
 
   const selectedPr: PullRequestNode | undefined =
-    selection?.kind === 'pr' && selectedUmbrella ? selectedUmbrella.prs[selection.prId] : undefined;
+    selection.kind === 'pr' && selectedUmbrella ? selectedUmbrella.prs[selection.prId] : undefined;
+
+  function matchesScopedFilter(pr: PullRequestNode, umbrellaKey: string, chainId?: string): boolean {
+    if (activeFilters.size === 0) return true;
+    if (selection.kind === 'home' || selection.kind === 'attention') {
+      return matchesActiveFilters(pr, activeFilters);
+    }
+    if (selection.kind === 'umbrella') {
+      if (selection.umbrellaKey !== umbrellaKey) return true;
+      return matchesActiveFilters(pr, activeFilters);
+    }
+    if (selection.kind === 'chain') {
+      if (selection.umbrellaKey !== umbrellaKey || selection.chainId !== chainId) return true;
+      return matchesActiveFilters(pr, activeFilters);
+    }
+    return true;
+  }
+
+  const filterScopeLabel =
+    selection.kind === 'chain' && selectedChain
+      ? selectedChain.label
+      : selection.kind === 'umbrella' && selectedUmbrella
+        ? selectedUmbrella.shortName
+        : selection.kind === 'pr' && selectedPr
+          ? selectedPr.label
+          : 'All umbrellas';
 
   const attentionItems = snapshot?.attention ?? [];
 
@@ -427,10 +450,23 @@ export function App() {
           >
             Tree
           </button>
-          <div className="brand">
+          <button
+            type="button"
+            className="brand"
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, color: 'inherit' }}
+            onClick={() => selectItem({ kind: 'home' })}
+            title="All umbrellas overview"
+          >
             <span className="brand-mark" />
             <span>Canopy</span>
-          </div>
+          </button>
+          <button
+            type="button"
+            className={`btn ${selection.kind === 'home' ? 'active' : ''}`}
+            onClick={() => selectItem({ kind: 'home' })}
+          >
+            Home
+          </button>
           {snapshot && <span className="mode-pill">{snapshot.mode}</span>}
         </div>
         <div className="topbar-right">
@@ -494,7 +530,7 @@ export function App() {
             {filtersOpen && (
               <div className="filter-drawer" role="group" aria-label="Filter PRs">
                 <div className="drawer-group">
-                  <div className="drawer-group-title">Umbrellas</div>
+                  <div className="drawer-group-title">Scope: {filterScopeLabel}</div>
                   <label className="checkbox-row">
                     <input
                       type="checkbox"
@@ -529,8 +565,14 @@ export function App() {
           <nav className="sidebar-tree" aria-label="Umbrella hierarchy">
             {visibleUmbrellas.map((u) => {
               const isUmbExp = expandedUmbrellas[u.key] ?? true;
-              const isUmbSel = selection?.kind === 'umbrella' && selection.umbrellaKey === u.key;
-              const filteredPrs = Object.values(u.prs).filter((p) => matchesActiveFilters(p, activeFilters));
+              const isUmbSel = selection.kind === 'umbrella' && selection.umbrellaKey === u.key;
+              const prToChainId = new Map<string, string>();
+              for (const c of u.chains) {
+                for (const n of c.nodes) prToChainId.set(n.prId, c.id);
+              }
+              const filteredPrs = Object.values(u.prs).filter((p) =>
+                matchesScopedFilter(p, u.key, prToChainId.get(p.id)),
+              );
               const umbMarkers = computeMarkers(filteredPrs);
               const umbIds = visibleUmbrellas.map((x) => x.key);
               const umbStarKey = `u:${u.key}`;
@@ -602,12 +644,14 @@ export function App() {
                         if (!isChainStarVisible(u, chain)) return null;
                         const visibleNodes = chain.nodes.filter(
                           (n) =>
-                            matchesActiveFilters(u.prs[n.prId], activeFilters) &&
+                            matchesScopedFilter(u.prs[n.prId], u.key, chain.id) &&
                             isPrStarVisible(u, n.prId, chain.id),
                         );
-                        if (!visibleNodes.length) return null;
+                        if (!visibleNodes.length && !(selection.kind === 'chain' && selection.chainId === chain.id)) {
+                          return null;
+                        }
                         const isChainExp = expandedChains[chain.id] ?? true;
-                        const isChainSel = selection?.kind === 'chain' && selection.chainId === chain.id;
+                        const isChainSel = selection.kind === 'chain' && selection.chainId === chain.id;
                         const chainMarkers = computeMarkers(visibleNodes.map((n) => u.prs[n.prId]));
                         const chainGroupKey = `chains:${u.key}`;
                         const chainIds = orderedChains.map((c) => c.id);
@@ -703,7 +747,7 @@ export function App() {
                         .map((id) => u.prs[id])
                         .filter(
                           (pr) =>
-                            pr && matchesActiveFilters(pr, activeFilters) && isPrStarVisible(u, pr.id),
+                            pr && matchesScopedFilter(pr, u.key) && isPrStarVisible(u, pr.id),
                         )
                         .map((pr) => {
                           const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
@@ -786,7 +830,15 @@ export function App() {
         <main className="detail-pane">
           {!snapshot && <div className="empty-state">Loading portfolio graph...</div>}
 
-          {snapshot && selection?.kind === 'attention' && (
+          {snapshot && selection.kind === 'home' && (
+            <HomeDetail
+              umbrellas={visibleUmbrellas}
+              activeFilters={activeFilters}
+              onSelectUmbrella={(umbrellaKey) => selectItem({ kind: 'umbrella', umbrellaKey })}
+            />
+          )}
+
+          {snapshot && selection.kind === 'attention' && (
             <AttentionDetail
               items={attentionItems}
               snapshot={snapshot}
@@ -796,7 +848,7 @@ export function App() {
             />
           )}
 
-          {snapshot && selectedUmbrella && selection?.kind === 'umbrella' && (
+          {snapshot && selectedUmbrella && selection.kind === 'umbrella' && (
             <UmbrellaDetail
               umbrella={selectedUmbrella}
               activeFilters={activeFilters}
@@ -807,17 +859,18 @@ export function App() {
             />
           )}
 
-          {snapshot && selectedUmbrella && selectedChain && selection?.kind === 'chain' && (
+          {snapshot && selectedUmbrella && selectedChain && selection.kind === 'chain' && (
             <ChainDetail
               umbrella={selectedUmbrella}
               chain={selectedChain}
+              activeFilters={activeFilters}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
             />
           )}
 
-          {snapshot && selectedUmbrella && selectedPr && selection?.kind === 'pr' && (
+          {snapshot && selectedUmbrella && selectedPr && selection.kind === 'pr' && (
             <PrDetail
               umbrella={selectedUmbrella}
               pr={selectedPr}
@@ -827,6 +880,126 @@ export function App() {
             />
           )}
         </main>
+      </div>
+    </div>
+  );
+}
+
+function HomeDetail({
+  umbrellas,
+  activeFilters,
+  onSelectUmbrella,
+}: {
+  umbrellas: UmbrellaNode[];
+  activeFilters: Set<FilterId>;
+  onSelectUmbrella: (umbrellaKey: string) => void;
+}) {
+  const allMatchingPrs = umbrellas.flatMap((u) =>
+    Object.values(u.prs).filter((p) => matchesActiveFilters(p, activeFilters)),
+  );
+  const readyCount = allMatchingPrs.filter((p) => p.readyToMerge).length;
+  const changesReqCount = allMatchingPrs.filter((p) => p.reviewStatus.hasChangesRequested).length;
+  const blockingCount = allMatchingPrs.filter((p) => p.isBlockingDownstream).length;
+  const ciFailCount = allMatchingPrs.filter((p) => p.ciState === 'FAILURE').length;
+  const ncCount = allMatchingPrs.filter((p) => !p.convergence.converging).length;
+
+  return (
+    <div>
+      <section className="detail-header">
+        <div className="detail-title-row">
+          <h1>All Umbrellas</h1>
+          <span className="badge badge-neutral num">{umbrellas.length}</span>
+        </div>
+        <p className="detail-desc">
+          Portfolio overview across all visible umbrellas. Select any umbrella, chain, or PR on the left to drill in.
+        </p>
+      </section>
+
+      <div className="section-list">
+        <div className="card">
+          <div className="kv-grid num">
+            <div className="kv-box">
+              <div className="kv-label">Open PRs</div>
+              <div className="kv-value">{allMatchingPrs.length}</div>
+            </div>
+            <div className="kv-box">
+              <div className="kv-label">Ready to Merge</div>
+              <div className="kv-value">{readyCount}</div>
+            </div>
+            <div className="kv-box">
+              <div className="kv-label">Changes Requested</div>
+              <div className="kv-value">{changesReqCount}</div>
+            </div>
+            <div className="kv-box">
+              <div className="kv-label">Blocking Downstream</div>
+              <div className="kv-value">{blockingCount}</div>
+            </div>
+            <div className="kv-box">
+              <div className="kv-label">CI Failing</div>
+              <div className="kv-value">{ciFailCount}</div>
+            </div>
+            <div className="kv-box">
+              <div className="kv-label">Not Converging</div>
+              <div className="kv-value">{ncCount}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-title">
+            <span>Umbrellas</span>
+          </div>
+          <div className="chain-steps">
+            {umbrellas.map((u) => {
+              const matching = Object.values(u.prs).filter((p) => matchesActiveFilters(p, activeFilters));
+              if (activeFilters.size > 0 && matching.length === 0) return null;
+              const pct = u.counts.totalPrs ? Math.round((u.counts.mergedPrs / u.counts.totalPrs) * 100) : 0;
+              const markers = computeMarkers(matching);
+              return (
+                <div
+                  key={u.key}
+                  className="pr-item"
+                  onClick={() => onSelectUmbrella(u.key)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="pr-item-top">
+                    <span className="dot" style={{ background: u.color }} />
+                    <strong>{u.title}</strong>
+                    {!u.isSynthetic && u.url && (
+                      <a
+                        className="badge badge-neutral mono"
+                        href={u.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {u.key} ↗
+                      </a>
+                    )}
+                    <MarkerBadges {...markers} />
+                    <span className="mono num" style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
+                      {matching.length} open · {u.chains.length} {u.chains.length === 1 ? 'chain' : 'chains'}
+                    </span>
+                  </div>
+                  <div className="chain-desc">{u.description}</div>
+                  {!u.isSynthetic && (
+                    <div className="progress-strip num" style={{ marginTop: 8 }}>
+                      <span>
+                        Merged: <strong>{u.counts.mergedPrs}</strong> / {u.counts.totalPrs} ({pct}%)
+                      </span>
+                      <div className="progress-bar-bg">
+                        <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span>Ready: <strong>{matching.filter((p) => p.readyToMerge).length}</strong></span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {umbrellas.length === 0 && <div className="empty-state">No umbrellas visible.</div>}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1099,7 +1272,8 @@ function UmbrellaDetail({
             </div>
             <div className="chain-steps">
               {umbrella.chains.map((chain) => {
-                const root = umbrella.prs[chain.rootBlockerId];
+                const chainPrs = chain.nodes.map((n) => umbrella.prs[n.prId]).filter(Boolean);
+                const markers = computeMarkers(chainPrs);
                 return (
                   <div
                     key={chain.id}
@@ -1121,11 +1295,7 @@ function UmbrellaDetail({
                           {chain.issueKey} ↗
                         </a>
                       )}
-                      {root && (
-                        <span className={`badge badge-${root.reviewStatus.primary}`}>
-                          Root: {reviewBadgeLabel(root.reviewStatus)}
-                        </span>
-                      )}
+                      <MarkerBadges {...markers} />
                     </div>
                     {chain.description && <div className="chain-desc">{chain.description}</div>}
                   </div>
@@ -1209,17 +1379,21 @@ function UmbrellaDetail({
 function ChainDetail({
   umbrella,
   chain,
+  activeFilters,
   activeTab,
   setActiveTab,
   onSelectPr,
 }: {
   umbrella: UmbrellaNode;
   chain: DependencyChain;
+  activeFilters: Set<FilterId>;
   activeTab: string;
   setActiveTab: (t: string) => void;
   onSelectPr: (id: string) => void;
 }) {
-  const prs = chain.nodes.map((n) => umbrella.prs[n.prId]).filter(Boolean);
+  const prs = chain.nodes
+    .map((n) => umbrella.prs[n.prId])
+    .filter((p): p is PullRequestNode => Boolean(p) && matchesActiveFilters(p, activeFilters));
   return (
     <div>
       <section className="detail-header">
