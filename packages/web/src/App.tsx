@@ -143,6 +143,42 @@ function reviewBadgeLabel(primary: PullRequestNode['reviewStatus']['primary']): 
   }
 }
 
+function computeMarkers(prs: PullRequestNode[]): { hasB: boolean; hasF: boolean; hasNC: boolean } {
+  let hasB = false;
+  let hasF = false;
+  let hasNC = false;
+  for (const pr of prs) {
+    if (pr.isBlockingDownstream) hasB = true;
+    if (pr.ciState === 'FAILURE') hasF = true;
+    if (!pr.convergence.converging) hasNC = true;
+    if (hasB && hasF && hasNC) break;
+  }
+  return { hasB, hasF, hasNC };
+}
+
+function MarkerBadges({ hasB, hasF, hasNC }: { hasB: boolean; hasF: boolean; hasNC: boolean }) {
+  if (!hasB && !hasF && !hasNC) return null;
+  return (
+    <span className="tree-markers">
+      {hasB && (
+        <span className="badge badge-marker-b" title="Blocking downstream PRs">
+          B
+        </span>
+      )}
+      {hasF && (
+        <span className="badge badge-marker-f" title="CI failing">
+          F
+        </span>
+      )}
+      {hasNC && (
+        <span className="badge badge-marker-nc" title="Not converging">
+          NC
+        </span>
+      )}
+    </span>
+  );
+}
+
 function statusDotColor(pr: PullRequestNode): string {
   if (pr.reviewStatus.hasChangesRequested) return '#d9483b';
   if (pr.reviewStatus.approvedByHuman) return '#1b707b';
@@ -347,9 +383,10 @@ export function App() {
             {visibleUmbrellas.map((u) => {
               const isUmbExp = expandedUmbrellas[u.key] ?? true;
               const isUmbSel = selection?.kind === 'umbrella' && selection.umbrellaKey === u.key;
-              const filteredPrCount = Object.values(u.prs).filter((p) =>
+              const filteredPrs = Object.values(u.prs).filter((p) =>
                 matchesActiveFilters(p, activeFilters),
-              ).length;
+              );
+              const umbMarkers = computeMarkers(filteredPrs);
 
               return (
                 <div key={u.key} className="tree-umbrella">
@@ -380,7 +417,8 @@ export function App() {
                     >
                       {u.key}
                     </a>
-                    <span className="tree-count num">{filteredPrCount}</span>
+                    {!isUmbExp && <MarkerBadges {...umbMarkers} />}
+                    <span className="tree-count num">{filteredPrs.length}</span>
                   </div>
 
                   {isUmbExp && (
@@ -392,6 +430,7 @@ export function App() {
                         if (!visibleNodes.length) return null;
                         const isChainExp = expandedChains[chain.id] ?? true;
                         const isChainSel = selection?.kind === 'chain' && selection.chainId === chain.id;
+                        const chainMarkers = computeMarkers(visibleNodes.map((n) => u.prs[n.prId]));
 
                         return (
                           <div key={chain.id}>
@@ -414,6 +453,7 @@ export function App() {
                               >
                                 <span className="tree-label">{chain.label}</span>
                               </button>
+                              {!isChainExp && <MarkerBadges {...chainMarkers} />}
                             </div>
 
                             {isChainExp &&
@@ -441,23 +481,7 @@ export function App() {
                                         {pr.issueKey}
                                       </a>
                                     )}
-                                    <span className="tree-markers">
-                                      {pr.isBlockingDownstream && (
-                                        <span className="badge badge-marker-b" title="Blocking downstream PRs">
-                                          B
-                                        </span>
-                                      )}
-                                      {pr.ciState === 'FAILURE' && (
-                                        <span className="badge badge-marker-f" title="CI failing">
-                                          F
-                                        </span>
-                                      )}
-                                      {!pr.convergence.converging && (
-                                        <span className="badge badge-marker-nc" title="Not converging">
-                                          NC
-                                        </span>
-                                      )}
-                                    </span>
+                                    <MarkerBadges {...computeMarkers([pr])} />
                                   </div>
                                 );
                               })}
@@ -491,23 +515,7 @@ export function App() {
                                   {pr.issueKey}
                                 </a>
                               )}
-                              <span className="tree-markers">
-                                {pr.isBlockingDownstream && (
-                                  <span className="badge badge-marker-b" title="Blocking downstream PRs">
-                                    B
-                                  </span>
-                                )}
-                                {pr.ciState === 'FAILURE' && (
-                                  <span className="badge badge-marker-f" title="CI failing">
-                                    F
-                                  </span>
-                                )}
-                                {!pr.convergence.converging && (
-                                  <span className="badge badge-marker-nc" title="Not converging">
-                                    NC
-                                  </span>
-                                )}
-                              </span>
+                              <MarkerBadges {...computeMarkers([pr])} />
                             </div>
                           );
                         })}
