@@ -32,11 +32,11 @@ export type TransitionListener = (events: CanopyTransitionEvent[]) => void;
 
 export class PortfolioEngine {
   private readonly store: StateStore;
-  private readonly tracker: IssueTrackerAdapter;
-  private readonly codeHost: CodeHostAdapter;
+  private tracker: IssueTrackerAdapter;
+  private codeHost: CodeHostAdapter;
   private readonly workspaceProvider?: WorkspaceAdapter;
   private readonly mode: 'live' | 'demo';
-  private readonly policy: ReviewPolicy;
+  private policy: ReviewPolicy;
   private readonly listeners = new Set<SnapshotListener>();
   private readonly transitionListeners = new Set<TransitionListener>();
   private readonly webhooks: OutboundWebhookDispatcher;
@@ -132,6 +132,17 @@ export class PortfolioEngine {
     this.pullRequests = pullRequests;
     this.workspaces = workspaces;
     return this.recomputeAndBroadcast();
+  }
+
+  async reconfigure(opts: {
+    tracker?: IssueTrackerAdapter;
+    codeHost?: CodeHostAdapter;
+    policy?: ReviewPolicy;
+  }): Promise<PortfolioSnapshot> {
+    if (opts.tracker) this.tracker = opts.tracker;
+    if (opts.codeHost) this.codeHost = opts.codeHost;
+    if (opts.policy) this.policy = opts.policy;
+    return this.fullSync();
   }
 
   async getChainMeta(): Promise<Record<string, ChainMetadata>> {

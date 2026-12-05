@@ -8,8 +8,57 @@ import { GitHubCodeHostAdapter } from './adapters/github.js';
 import { LinearMcpTrackerAdapter } from './adapters/linear-mcp.js';
 import { LinearTrackerAdapter } from './adapters/linear.js';
 import { createApp } from './app.js';
-import { loadCanopyConfig, resolveGitHubToken } from './config.js';
+import { CanopyConfig, loadCanopyConfig, resolveGitHubToken, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
+
+function buildLiveRuntime(cfg: CanopyConfig) {
+  if (!cfg.github?.repos?.length) {
+    throw new Error('Live config requires at least one repo in github.repos.');
+  }
+  const ghToken = resolveGitHubToken(cfg.github.user);
+  if (!ghToken) {
+    throw new Error('Live mode requires GITHUB_TOKEN, GH_TOKEN, or an authenticated `gh` CLI account.');
+  }
+  const linearKey = process.env.LINEAR_API_KEY;
+  const linearMcpToken = process.env.LINEAR_MCP_TOKEN;
+  const wantsLinearMcp =
+    cfg.linear?.mode === 'mcp' || (cfg.linear?.mode !== 'api' && Boolean(cfg.linear?.mcpUrl));
+
+  const codeHost = new GitHubCodeHostAdapter({
+    token: ghToken,
+    repos: cfg.github.repos,
+    author: cfg.github.author,
+  });
+  const tracker = wantsLinearMcp
+    ? new LinearMcpTrackerAdapter({
+        mcpUrl: cfg.linear?.mcpUrl,
+        token: linearMcpToken,
+        headers: cfg.linear?.mcpHeaders,
+        toolName: cfg.linear?.mcpToolName,
+        team: cfg.linear?.team,
+        project: cfg.linear?.project,
+        umbrellaKeys: cfg.linear?.umbrellaKeys,
+      })
+    : linearKey
+      ? new LinearTrackerAdapter({
+          apiKey: linearKey,
+          team: cfg.linear?.team,
+          project: cfg.linear?.project,
+          umbrellaKeys: cfg.linear?.umbrellaKeys,
+        })
+      : {
+          name: 'GitHub-only (no LINEAR_API_KEY or Linear MCP configured)',
+          async fetchUmbrellasAndIssues() {
+            return { umbrellas: [], issues: [] };
+          },
+        };
+
+  return {
+    codeHost,
+    tracker,
+    policy: { ...DEFAULT_REVIEW_POLICY, ...(cfg.policy ?? {}) },
+  };
+}
 
 const { configPath, config } = loadCanopyConfig();
 const port = Number(process.env.PORT ?? 8787);
@@ -19,49 +68,13 @@ let engine: PortfolioEngine;
 const wantsLive = config.mode === 'live' || (Boolean(config.github?.repos?.length) && config.mode !== 'demo');
 
 if (wantsLive && config.github?.repos?.length) {
-  const ghToken = resolveGitHubToken(config.github.user);
-  const linearKey = process.env.LINEAR_API_KEY;
-  const linearMcpToken = process.env.LINEAR_MCP_TOKEN;
-  const wantsLinearMcp =
-    config.linear?.mode === 'mcp' || (config.linear?.mode !== 'api' && Boolean(config.linear?.mcpUrl));
-  if (!ghToken) {
-    throw new Error('Live mode requires GITHUB_TOKEN, GH_TOKEN, or an authenticated `gh` CLI account.');
-  }
-  const codeHost = new GitHubCodeHostAdapter({
-    token: ghToken,
-    repos: config.github.repos,
-    author: config.github.author,
-  });
-  const tracker = wantsLinearMcp
-    ? new LinearMcpTrackerAdapter({
-        mcpUrl: config.linear?.mcpUrl,
-        token: linearMcpToken,
-        headers: config.linear?.mcpHeaders,
-        toolName: config.linear?.mcpToolName,
-        team: config.linear?.team,
-        project: config.linear?.project,
-        umbrellaKeys: config.linear?.umbrellaKeys,
-      })
-    : linearKey
-      ? new LinearTrackerAdapter({
-          apiKey: linearKey,
-          team: config.linear?.team,
-          project: config.linear?.project,
-          umbrellaKeys: config.linear?.umbrellaKeys,
-        })
-      : {
-          name: 'GitHub-only (no LINEAR_API_KEY or Linear MCP configured)',
-          async fetchUmbrellasAndIssues() {
-            return { umbrellas: [], issues: [] };
-          },
-        };
-
+  const { codeHost, tracker, policy } = buildLiveRuntime(config);
   engine = new PortfolioEngine({
     mode: 'live',
     tracker,
     codeHost,
     workspaceProvider: new CmuxWorkspaceAdapter(),
-    policy: { ...DEFAULT_REVIEW_POLICY, ...(config.policy ?? {}) },
+    policy,
     outboundWebhooks: config.outboundWebhooks,
   });
   console.log(`Canopy loaded live config from ${configPath}`);
@@ -75,6 +88,18 @@ if (wantsLive && config.github?.repos?.length) {
 }
 
 await engine.fullSync();
+
+if (wantsLive && configPath) {
+  watchCanopyConfig(configPath, async (nextCfg) => {
+    if (nextCfg.mode === 'demo') {
+      console.warn('Canopy config reload: switching between live and demo mode requires a server restart.');
+      return;
+    }
+    const { codeHost, tracker, policy } = buildLiveRuntime(nextCfg);
+    await engine.reconfigure({ codeHost, tracker, policy });
+    console.log(`Canopy hot-reloaded config from ${configPath}`);
+  });
+}
 
 const app = createApp(engine, {
   githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET,

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ReviewPolicy } from '@canopy/core';
 import type { OutboundWebhookConfig } from './outbound.js';
 
@@ -92,8 +92,89 @@ export function loadCanopyConfig(argv: string[] = process.argv): LoadedConfig {
     return { config: { mode: 'demo' } };
   }
 
-  const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as CanopyConfig;
+  const parsed = readCanopyConfigFile(candidate);
   return { configPath: candidate, config: parsed };
+}
+
+export function readCanopyConfigFile(configPath: string): CanopyConfig {
+  const raw = readFileSync(configPath, 'utf8');
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Config root must be a JSON object');
+  }
+  const cfg = parsed as CanopyConfig;
+  if (cfg.github !== undefined && (!cfg.github || typeof cfg.github !== 'object' || !Array.isArray(cfg.github.repos))) {
+    throw new Error('config.github.repos must be an array');
+  }
+  if (cfg.linear?.umbrellaKeys !== undefined && !Array.isArray(cfg.linear.umbrellaKeys)) {
+    throw new Error('config.linear.umbrellaKeys must be an array');
+  }
+  return cfg;
+}
+
+export function watchCanopyConfig(
+  configPath: string,
+  onReload: (config: CanopyConfig) => Promise<void> | void,
+  opts?: { debounceMs?: number; onError?: (err: unknown) => void },
+): { close(): void } {
+  const targetDir = dirname(configPath);
+  const targetName = basename(configPath);
+  const debounceMs = opts?.debounceMs ?? 300;
+  let lastRaw = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight = false;
+  let pending = false;
+
+  const runReload = async () => {
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
+    try {
+      if (!existsSync(configPath)) return;
+      const raw = readFileSync(configPath, 'utf8');
+      if (raw === lastRaw) return;
+      const parsed = readCanopyConfigFile(configPath);
+      await onReload(parsed);
+      lastRaw = raw;
+    } catch (err) {
+      if (opts?.onError) {
+        opts.onError(err);
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`Canopy config reload skipped (keeping last valid config): ${msg}`);
+      }
+    } finally {
+      inFlight = false;
+      if (pending) {
+        pending = false;
+        void runReload();
+      }
+    }
+  };
+
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      void runReload();
+    }, debounceMs);
+    timer.unref?.();
+  };
+
+  const watcher = watch(targetDir, (_eventType, filename) => {
+    if (filename && filename.toString() !== targetName) return;
+    schedule();
+  });
+  watcher.unref?.();
+
+  return {
+    close() {
+      if (timer) clearTimeout(timer);
+      watcher.close();
+    },
+  };
 }
 
 export function resolveGitHubToken(githubUser?: string): string | undefined {

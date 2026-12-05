@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { loadCanopyConfig } from './config.js';
+import { loadCanopyConfig, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
 import { OutboundWebhookDispatcher } from './outbound.js';
 
@@ -165,6 +165,70 @@ describe('Canopy API & Webhooks', () => {
       expect(forcedDemo.configPath).toBeUndefined();
       expect(readFileSync(cfgPath, 'utf8')).toBe(liveJson);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('hot-reloads valid config changes, ignores invalid writes, and broadcasts snapshots on reconfigure', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canopy-hot-reload-'));
+    const cfgPath = join(dir, 'config.json');
+    writeFileSync(cfgPath, JSON.stringify({ mode: 'live', linear: { umbrellaKeys: ['ENG-1'] } }), 'utf8');
+
+    const reloaded: string[][] = [];
+    const errors: unknown[] = [];
+    const watcher = watchCanopyConfig(
+      cfgPath,
+      (cfg) => {
+        reloaded.push(cfg.linear?.umbrellaKeys ?? []);
+      },
+      { debounceMs: 40, onError: (err) => errors.push(err) },
+    );
+
+    try {
+      // Truncated / invalid JSON should be ignored without crashing
+      writeFileSync(cfgPath, '{"mode": "live", "linear": {', 'utf8');
+      await new Promise((r) => setTimeout(r, 120));
+      expect(reloaded.length).toBe(0);
+      expect(errors.length).toBeGreaterThanOrEqual(1);
+
+      // Valid JSON update should trigger a reload
+      writeFileSync(cfgPath, JSON.stringify({ mode: 'live', linear: { umbrellaKeys: ['ENG-1', 'ENG-2'] } }), 'utf8');
+      await new Promise((r) => setTimeout(r, 150));
+      expect(reloaded).toEqual([['ENG-1', 'ENG-2']]);
+
+      // Engine.reconfigure swaps tracker and notifies subscribers
+      const engine = new PortfolioEngine({ mode: 'demo' });
+      await engine.fullSync();
+      let seenKeys: string[] = [];
+      engine.subscribe((snap) => {
+        seenKeys = snap.umbrellas.map((u) => u.key);
+      });
+      await engine.reconfigure({
+        tracker: {
+          name: 'custom-tracker',
+          async fetchUmbrellasAndIssues() {
+            return {
+              umbrellas: [
+                {
+                  key: 'ENG-2',
+                  shortName: 'Reconfigured umbrella',
+                  title: 'Reconfigured umbrella',
+                  description: '',
+                  url: 'https://linear.app/test/issue/ENG-2',
+                  status: 'active',
+                  color: '#1B707B',
+                  totalIssues: 0,
+                  doneIssues: 0,
+                },
+              ],
+              issues: [],
+            };
+          },
+        },
+      });
+      expect(seenKeys).toContain('ENG-2');
+    } finally {
+      watcher.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
