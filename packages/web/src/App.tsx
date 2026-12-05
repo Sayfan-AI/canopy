@@ -78,6 +78,9 @@ interface DragPayload {
 
 const STARRED_STORAGE_KEY = 'canopy:starred:v1';
 const ORDER_STORAGE_KEY = 'canopy:order:v1';
+const SCALE_STORAGE_KEY = 'canopy:scale:v1';
+const SCALE_STEPS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
+const DEFAULT_SCALE = 1.2;
 
 function loadJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -240,6 +243,10 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
+  const [uiScale, setUiScale] = useState<number>(() => {
+    const saved = loadJsonStorage<number>(SCALE_STORAGE_KEY, DEFAULT_SCALE);
+    return typeof saved === 'number' && saved >= 0.8 && saved <= 1.6 ? saved : DEFAULT_SCALE;
+  });
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [hideInactive, setHideInactive] = useState(true);
@@ -263,6 +270,16 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--ui-scale', String(uiScale));
+    (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = String(uiScale);
+    try {
+      window.localStorage.setItem(SCALE_STORAGE_KEY, JSON.stringify(uiScale));
+    } catch {
+      // ignore storage errors
+    }
+  }, [uiScale]);
 
   useEffect(() => {
     try {
@@ -508,6 +525,38 @@ export function App() {
               <span className="live-status-text">Reconnecting</span>
             </span>
           )}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} role="group" aria-label="Text size">
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 7px', fontSize: 12 }}
+              disabled={uiScale <= SCALE_STEPS[0]}
+              onClick={() => {
+                const idx = SCALE_STEPS.findIndex((s) => s >= uiScale - 0.001);
+                const prevIdx = Math.max(0, (idx === -1 ? SCALE_STEPS.length - 1 : idx) - 1);
+                setUiScale(SCALE_STEPS[prevIdx]);
+              }}
+              title="Decrease text size"
+              aria-label="Decrease text size"
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 7px', fontSize: 12 }}
+              disabled={uiScale >= SCALE_STEPS[SCALE_STEPS.length - 1]}
+              onClick={() => {
+                const idx = SCALE_STEPS.findIndex((s) => s >= uiScale - 0.001);
+                const nextIdx = Math.min(SCALE_STEPS.length - 1, (idx === -1 ? 0 : idx) + 1);
+                setUiScale(SCALE_STEPS[nextIdx]);
+              }}
+              title={`Increase text size (current: ${Math.round(uiScale * 100)}%)`}
+              aria-label="Increase text size"
+            >
+              A+
+            </button>
+          </div>
           <button
             type="button"
             className="btn"
