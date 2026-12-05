@@ -26,29 +26,29 @@ export const DEFAULT_REVIEW_POLICY: ReviewPolicy = {
 };
 
 /**
- * Explicit review precedence:
+ * Explicit review precedence (review axis only — separate from PR dependency blocking):
  * - Any CHANGES_REQUESTED overrides approval (even if another reviewer approved).
- * - blocked_by_human / blocked_by_bot / isBlocked (either)
- * - approved_human / approved_bot / isApproved (either, only when not blocked)
+ * - changes_requested_human / changes_requested_bot / hasChangesRequested (either)
+ * - approved_human / approved_bot / isApproved (either, only when zero changes requested)
  */
 export interface ReviewStatus {
   primary:
-    | 'blocked_by_human'
-    | 'blocked_by_bot'
+    | 'changes_requested_human'
+    | 'changes_requested_bot'
     | 'approved_human'
     | 'approved_bot'
     | 'waiting_review'
     | 'draft';
-  isBlocked: boolean;
-  blockedByHuman: boolean;
-  blockedByBot: boolean;
+  hasChangesRequested: boolean;
+  changesRequestedByHuman: boolean;
+  changesRequestedByBot: boolean;
   isApproved: boolean;
   approvedByHuman: boolean;
   approvedByBot: boolean;
   humanApprovers: string[];
   botApprovers: string[];
-  humanBlockers: string[];
-  botBlockers: string[];
+  humanRequesters: string[];
+  botRequesters: string[];
 }
 
 export interface ConvergenceStatus {
@@ -108,7 +108,10 @@ export interface PullRequestNode extends RawPullRequest {
   loc: number;
   reviewStatus: ReviewStatus;
   convergence: ConvergenceStatus;
-  isBlocker: boolean;
+  /** True when other open PRs or issues are waiting on this PR to merge. */
+  isBlockingDownstream: boolean;
+  /** True when this PR is waiting on at least one upstream open PR to merge first. */
+  isBlockedByPr: boolean;
   blocksPrIds: string[];
   blockedByPrIds: string[];
   blocksIssueKeys: string[];
@@ -133,13 +136,16 @@ export interface UmbrellaCounts {
   approved: number;
   approvedHuman: number;
   approvedBot: number;
-  blocked: number;
-  blockedHuman: number;
-  blockedBot: number;
+  changesRequested: number;
+  changesRequestedHuman: number;
+  changesRequestedBot: number;
   waitingReview: number;
   draft: number;
+  blockingDownstream: number;
+  blockedByPr: number;
   notConverging: number;
-  blockers: number;
+  ciFailing: number;
+  mergeConflicts: number;
 }
 
 export interface UmbrellaNode extends RawUmbrella {

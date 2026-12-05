@@ -21,10 +21,12 @@ export async function handleGitHubWebhook(
     const prId = `${repo}#${payload.pull_request.number}`;
     const state = String(payload.review.state || '').toUpperCase();
     if (['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED'].includes(state)) {
+      const userType = payload.review.user?.type;
       await engine.applyPullRequestReview(prId, {
         author: payload.review.user?.login ?? 'unknown',
         state: state as any,
         submittedAt: payload.review.submitted_at ?? new Date().toISOString(),
+        isBot: userType === 'Bot' ? true : undefined,
       });
       return { handled: true, action: `review:${prId}:${state}` };
     }

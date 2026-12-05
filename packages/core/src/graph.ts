@@ -40,7 +40,8 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       loc: pr.additions + pr.deletions,
       reviewStatus,
       convergence,
-      isBlocker: false,
+      isBlockingDownstream: false,
+      isBlockedByPr: false,
       blocksPrIds: [],
       blockedByPrIds: [],
       blocksIssueKeys: issue ? [...issue.blocksKeys] : [],
@@ -82,7 +83,8 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
   }
 
   for (const p of prNodes) {
-    p.isBlocker = p.blocksPrIds.length > 0 || p.blocksIssueKeys.length > 0;
+    p.isBlockingDownstream = p.blocksPrIds.length > 0 || p.blocksIssueKeys.length > 0;
+    p.isBlockedByPr = p.blockedByPrIds.length > 0;
   }
 
   // Group into umbrellas and build topological dependency chains per umbrella
@@ -116,7 +118,7 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
         const aKids = childrenMap.get(a.id)!.length > 0 ? 0 : 1;
         const bKids = childrenMap.get(b.id)!.length > 0 ? 0 : 1;
         if (aKids !== bKids) return aKids - bKids;
-        if (a.isBlocker !== b.isBlocker) return a.isBlocker ? -1 : 1;
+        if (a.isBlockingDownstream !== b.isBlockingDownstream) return a.isBlockingDownstream ? -1 : 1;
         return a.number - b.number;
       });
 
@@ -168,13 +170,16 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       approved: uPrs.filter((p) => p.reviewStatus.isApproved).length,
       approvedHuman: uPrs.filter((p) => p.reviewStatus.approvedByHuman).length,
       approvedBot: uPrs.filter((p) => p.reviewStatus.approvedByBot).length,
-      blocked: uPrs.filter((p) => p.reviewStatus.isBlocked).length,
-      blockedHuman: uPrs.filter((p) => p.reviewStatus.blockedByHuman).length,
-      blockedBot: uPrs.filter((p) => p.reviewStatus.blockedByBot).length,
+      changesRequested: uPrs.filter((p) => p.reviewStatus.hasChangesRequested).length,
+      changesRequestedHuman: uPrs.filter((p) => p.reviewStatus.changesRequestedByHuman).length,
+      changesRequestedBot: uPrs.filter((p) => p.reviewStatus.changesRequestedByBot).length,
       waitingReview: uPrs.filter((p) => p.reviewStatus.primary === 'waiting_review').length,
       draft: uPrs.filter((p) => p.reviewStatus.primary === 'draft').length,
+      blockingDownstream: uPrs.filter((p) => p.isBlockingDownstream).length,
+      blockedByPr: uPrs.filter((p) => p.isBlockedByPr).length,
       notConverging: uPrs.filter((p) => !p.convergence.converging).length,
-      blockers: uPrs.filter((p) => p.isBlocker).length,
+      ciFailing: uPrs.filter((p) => p.ciState === 'FAILURE').length,
+      mergeConflicts: uPrs.filter((p) => p.mergeable === 'CONFLICTING').length,
     };
 
     const prsRecord: Record<string, PullRequestNode> = {};

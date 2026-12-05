@@ -83,7 +83,12 @@ export class PortfolioEngine {
 
   async applyPullRequestReview(
     prId: string,
-    review: { author: string; state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED'; submittedAt: string },
+    review: {
+      author: string;
+      state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED';
+      submittedAt: string;
+      isBot?: boolean;
+    },
   ): Promise<PortfolioSnapshot | null> {
     const pr = this.pullRequests.find((p) => p.id === prId);
     if (!pr) return null;

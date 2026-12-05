@@ -1,33 +1,65 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { DependencyChain, PortfolioSnapshot, PullRequestNode, UmbrellaNode } from '@canopy/core';
 
-type FilterId =
-  | 'blockers'
-  | 'blocked'
-  | 'blocked_human'
-  | 'blocked_bot'
+type ReviewFilterId =
+  | 'changes_requested'
+  | 'changes_requested_human'
+  | 'changes_requested_bot'
   | 'approved'
   | 'approved_human'
   | 'approved_bot'
-  | 'waiting'
-  | 'not_converging';
+  | 'waiting_review'
+  | 'draft';
+
+type DependencyFilterId = 'blocking_downstream' | 'blocked_by_pr';
+
+type HealthFilterId = 'not_converging' | 'ci_failing';
+
+type FilterId = ReviewFilterId | DependencyFilterId | HealthFilterId;
+
+type FilterGroupId = 'review' | 'dependencies' | 'health';
+
+const FILTER_GROUPS: Array<{
+  id: FilterGroupId;
+  title: string;
+  options: Array<{ id: FilterId; label: string }>;
+}> = [
+  {
+    id: 'review',
+    title: 'Review',
+    options: [
+      { id: 'changes_requested', label: 'Changes requested (any)' },
+      { id: 'changes_requested_human', label: 'Changes requested (human)' },
+      { id: 'changes_requested_bot', label: 'Changes requested (bot)' },
+      { id: 'approved', label: 'Approved (any)' },
+      { id: 'approved_human', label: 'Approved (human)' },
+      { id: 'approved_bot', label: 'Approved (bot)' },
+      { id: 'waiting_review', label: 'Waiting for review' },
+      { id: 'draft', label: 'Draft' },
+    ],
+  },
+  {
+    id: 'dependencies',
+    title: 'Dependencies',
+    options: [
+      { id: 'blocking_downstream', label: 'Blocking downstream PRs' },
+      { id: 'blocked_by_pr', label: 'Blocked by upstream PR' },
+    ],
+  },
+  {
+    id: 'health',
+    title: 'Health',
+    options: [
+      { id: 'not_converging', label: 'Not converging (NC)' },
+      { id: 'ci_failing', label: 'CI failing (F)' },
+    ],
+  },
+];
 
 type Selection =
   | { kind: 'umbrella'; umbrellaKey: string }
   | { kind: 'chain'; umbrellaKey: string; chainId: string }
   | { kind: 'pr'; umbrellaKey: string; prId: string };
-
-const FILTER_OPTIONS: Array<{ id: FilterId; label: string }> = [
-  { id: 'blockers', label: 'Blockers (other PRs wait on it)' },
-  { id: 'blocked', label: 'Blocked (human or bot)' },
-  { id: 'blocked_human', label: 'Blocked by human' },
-  { id: 'blocked_bot', label: 'Blocked by bot' },
-  { id: 'approved', label: 'Approved (human or bot)' },
-  { id: 'approved_human', label: 'Approved by human' },
-  { id: 'approved_bot', label: 'Approved by bot' },
-  { id: 'waiting', label: 'Waiting review' },
-  { id: 'not_converging', label: 'Not converging' },
-];
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -52,41 +84,54 @@ function Chevron({ open }: { open: boolean }) {
 
 function matchesSingleFilter(pr: PullRequestNode, filter: FilterId): boolean {
   switch (filter) {
-    case 'blockers':
-      return pr.isBlocker;
-    case 'blocked':
-      return pr.reviewStatus.isBlocked;
-    case 'blocked_human':
-      return pr.reviewStatus.blockedByHuman;
-    case 'blocked_bot':
-      return pr.reviewStatus.blockedByBot;
+    case 'changes_requested':
+      return pr.reviewStatus.hasChangesRequested;
+    case 'changes_requested_human':
+      return pr.reviewStatus.changesRequestedByHuman;
+    case 'changes_requested_bot':
+      return pr.reviewStatus.changesRequestedByBot;
     case 'approved':
       return pr.reviewStatus.isApproved;
     case 'approved_human':
       return pr.reviewStatus.approvedByHuman;
     case 'approved_bot':
       return pr.reviewStatus.approvedByBot;
-    case 'waiting':
+    case 'waiting_review':
       return pr.reviewStatus.primary === 'waiting_review';
+    case 'draft':
+      return pr.reviewStatus.primary === 'draft';
+    case 'blocking_downstream':
+      return pr.isBlockingDownstream;
+    case 'blocked_by_pr':
+      return pr.isBlockedByPr;
     case 'not_converging':
       return !pr.convergence.converging;
+    case 'ci_failing':
+      return pr.ciState === 'FAILURE';
   }
 }
 
+/**
+ * Within each filter group, checked items combine with OR.
+ * Across groups (Review AND Dependencies AND Health), active groups combine with AND.
+ */
 function matchesActiveFilters(pr: PullRequestNode, activeFilters: Set<FilterId>): boolean {
   if (activeFilters.size === 0) return true;
-  for (const f of activeFilters) {
-    if (matchesSingleFilter(pr, f)) return true;
+  for (const group of FILTER_GROUPS) {
+    const selectedInGroup = group.options.filter((opt) => activeFilters.has(opt.id));
+    if (selectedInGroup.length === 0) continue;
+    const matchedGroup = selectedInGroup.some((opt) => matchesSingleFilter(pr, opt.id));
+    if (!matchedGroup) return false;
   }
-  return false;
+  return true;
 }
 
 function reviewBadgeLabel(primary: PullRequestNode['reviewStatus']['primary']): string {
   switch (primary) {
-    case 'blocked_by_human':
-      return 'Blocked by human';
-    case 'blocked_by_bot':
-      return 'Blocked by bot';
+    case 'changes_requested_human':
+      return 'Changes requested (human)';
+    case 'changes_requested_bot':
+      return 'Changes requested (bot)';
     case 'approved_human':
       return 'Approved (human)';
     case 'approved_bot':
@@ -99,7 +144,7 @@ function reviewBadgeLabel(primary: PullRequestNode['reviewStatus']['primary']): 
 }
 
 function statusDotColor(pr: PullRequestNode): string {
-  if (pr.reviewStatus.isBlocked) return '#d9483b';
+  if (pr.reviewStatus.hasChangesRequested) return '#d9483b';
   if (pr.reviewStatus.approvedByHuman) return '#1b707b';
   if (pr.reviewStatus.approvedByBot) return '#2f9e66';
   if (pr.reviewStatus.primary === 'waiting_review') return '#d9822b';
@@ -265,24 +310,34 @@ export function App() {
 
             {filtersOpen && (
               <div className="filter-drawer" role="group" aria-label="Filter PRs">
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={hideInactive}
-                    onChange={(e) => setHideInactive(e.target.checked)}
-                  />
-                  <span>Hide inactive umbrellas</span>
-                </label>
-                <div className="drawer-divider" />
-                {FILTER_OPTIONS.map((opt) => (
-                  <label key={opt.id} className="checkbox-row">
+                <div className="drawer-group">
+                  <div className="drawer-group-title">Umbrellas</div>
+                  <label className="checkbox-row">
                     <input
                       type="checkbox"
-                      checked={activeFilters.has(opt.id)}
-                      onChange={() => toggleFilter(opt.id)}
+                      checked={hideInactive}
+                      onChange={(e) => setHideInactive(e.target.checked)}
                     />
-                    <span>{opt.label}</span>
+                    <span>Hide inactive umbrellas</span>
                   </label>
+                </div>
+                {FILTER_GROUPS.map((group) => (
+                  <React.Fragment key={group.id}>
+                    <div className="drawer-divider" />
+                    <div className="drawer-group">
+                      <div className="drawer-group-title">{group.title}</div>
+                      {group.options.map((opt) => (
+                        <label key={opt.id} className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={activeFilters.has(opt.id)}
+                            onChange={() => toggleFilter(opt.id)}
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </React.Fragment>
                 ))}
               </div>
             )}
@@ -386,7 +441,23 @@ export function App() {
                                         {pr.issueKey}
                                       </a>
                                     )}
-                                    {pr.isBlocker && <span className="badge badge-blocker">B</span>}
+                                    <span className="tree-markers">
+                                      {pr.isBlockingDownstream && (
+                                        <span className="badge badge-marker-b" title="Blocking downstream PRs">
+                                          B
+                                        </span>
+                                      )}
+                                      {pr.ciState === 'FAILURE' && (
+                                        <span className="badge badge-marker-f" title="CI failing">
+                                          F
+                                        </span>
+                                      )}
+                                      {!pr.convergence.converging && (
+                                        <span className="badge badge-marker-nc" title="Not converging">
+                                          NC
+                                        </span>
+                                      )}
+                                    </span>
                                   </div>
                                 );
                               })}
@@ -420,7 +491,23 @@ export function App() {
                                   {pr.issueKey}
                                 </a>
                               )}
-                              {pr.isBlocker && <span className="badge badge-blocker">B</span>}
+                              <span className="tree-markers">
+                                {pr.isBlockingDownstream && (
+                                  <span className="badge badge-marker-b" title="Blocking downstream PRs">
+                                    B
+                                  </span>
+                                )}
+                                {pr.ciState === 'FAILURE' && (
+                                  <span className="badge badge-marker-f" title="CI failing">
+                                    F
+                                  </span>
+                                )}
+                                {!pr.convergence.converging && (
+                                  <span className="badge badge-marker-nc" title="Not converging">
+                                    NC
+                                  </span>
+                                )}
+                              </span>
                             </div>
                           );
                         })}
@@ -431,6 +518,21 @@ export function App() {
             })}
             {!visibleUmbrellas.length && <div className="empty-state">No umbrellas visible.</div>}
           </nav>
+
+          <div className="sidebar-legend" aria-label="Marker legend">
+            <span className="legend-item">
+              <span className="badge badge-marker-b">B</span>
+              <span>Blocking PRs</span>
+            </span>
+            <span className="legend-item">
+              <span className="badge badge-marker-f">F</span>
+              <span>CI failing</span>
+            </span>
+            <span className="legend-item">
+              <span className="badge badge-marker-nc">NC</span>
+              <span>Not converging</span>
+            </span>
+          </div>
         </aside>
 
         <main className="detail-pane">
@@ -473,8 +575,14 @@ export function App() {
 }
 
 function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
+  const downstreamCount = Math.max(pr.blocksPrIds.length, pr.blocksIssueKeys.length);
   return (
-    <div className={`pr-item ${pr.isBlocker ? 'is-blocker' : ''}`} onClick={onClick} role="button" tabIndex={0}>
+    <div
+      className={`pr-item ${pr.isBlockingDownstream ? 'is-blocker' : ''}`}
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+    >
       <div className="pr-item-top">
         <a
           className="mono"
@@ -500,7 +608,16 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
         <span className={`badge badge-${pr.reviewStatus.primary}`}>
           {reviewBadgeLabel(pr.reviewStatus.primary)}
         </span>
-        {pr.isBlocker && <span className="badge badge-blocker">Blocker</span>}
+        {pr.isBlockingDownstream && (
+          <span className="badge badge-blocking-downstream">
+            Blocking {downstreamCount} {downstreamCount === 1 ? 'PR' : 'PRs'}
+          </span>
+        )}
+        {pr.isBlockedByPr && (
+          <span className="badge badge-blocked-pr">
+            Blocked by {pr.blockedByPrIds.length} {pr.blockedByPrIds.length === 1 ? 'PR' : 'PRs'}
+          </span>
+        )}
         {!pr.convergence.converging && <span className="badge badge-warn">Not converging</span>}
         <span className="mono num" style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
           {pr.loc.toLocaleString('en-US')} LOC
@@ -511,11 +628,11 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
         {pr.reviewStatus.humanApprovers.length > 0 && (
           <span>Human approved: {pr.reviewStatus.humanApprovers.join(', ')}</span>
         )}
-        {pr.reviewStatus.botBlockers.length > 0 && (
-          <span>Bot CR: {pr.reviewStatus.botBlockers.join(', ')}</span>
+        {pr.reviewStatus.botRequesters.length > 0 && (
+          <span>Bot changes requested: {pr.reviewStatus.botRequesters.join(', ')}</span>
         )}
-        {pr.reviewStatus.humanBlockers.length > 0 && (
-          <span>Human CR: {pr.reviewStatus.humanBlockers.join(', ')}</span>
+        {pr.reviewStatus.humanRequesters.length > 0 && (
+          <span>Human changes requested: {pr.reviewStatus.humanRequesters.join(', ')}</span>
         )}
         {!pr.convergence.converging && <span>Flags: {pr.convergence.reasons.join(' · ')}</span>}
       </div>
@@ -562,9 +679,10 @@ function UmbrellaDetail({
             <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
           </div>
           <span>Open: <strong>{umbrella.counts.openPrs}</strong></span>
-          <span>Blocked: <strong>{umbrella.counts.blocked}</strong></span>
+          <span>Changes req: <strong>{umbrella.counts.changesRequested}</strong></span>
           <span>Approved: <strong>{umbrella.counts.approved}</strong></span>
           <span>Waiting: <strong>{umbrella.counts.waitingReview}</strong></span>
+          <span>Blocking PRs: <strong>{umbrella.counts.blockingDownstream}</strong></span>
         </div>
       </section>
 
@@ -605,20 +723,24 @@ function UmbrellaDetail({
                 <div className="kv-value">{umbrella.counts.approvedBot}</div>
               </div>
               <div className="kv-box">
-                <div className="kv-label">Blocked by Human</div>
-                <div className="kv-value">{umbrella.counts.blockedHuman}</div>
+                <div className="kv-label">Changes Req (Human)</div>
+                <div className="kv-value">{umbrella.counts.changesRequestedHuman}</div>
               </div>
               <div className="kv-box">
-                <div className="kv-label">Blocked by Bot</div>
-                <div className="kv-value">{umbrella.counts.blockedBot}</div>
+                <div className="kv-label">Changes Req (Bot)</div>
+                <div className="kv-value">{umbrella.counts.changesRequestedBot}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Blocking Downstream</div>
+                <div className="kv-value">{umbrella.counts.blockingDownstream}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Blocked by PR</div>
+                <div className="kv-value">{umbrella.counts.blockedByPr}</div>
               </div>
               <div className="kv-box">
                 <div className="kv-label">Not Converging</div>
                 <div className="kv-value">{umbrella.counts.notConverging}</div>
-              </div>
-              <div className="kv-box">
-                <div className="kv-label">Blocker PRs</div>
-                <div className="kv-value">{umbrella.counts.blockers}</div>
               </div>
             </div>
           </div>
@@ -784,8 +906,8 @@ function ChainDetail({
         <div className="card">
           <div className="kv-grid num">
             <div className="kv-box">
-              <div className="kv-label">Blocked PRs</div>
-              <div className="kv-value">{prs.filter((p) => p.reviewStatus.isBlocked).length}</div>
+              <div className="kv-label">Changes Requested</div>
+              <div className="kv-value">{prs.filter((p) => p.reviewStatus.hasChangesRequested).length}</div>
             </div>
             <div className="kv-box">
               <div className="kv-label">Approved PRs</div>
@@ -833,7 +955,16 @@ function PrDetail({
           <span className={`badge badge-${pr.reviewStatus.primary}`}>
             {reviewBadgeLabel(pr.reviewStatus.primary)}
           </span>
-          {pr.isBlocker && <span className="badge badge-blocker">Blocker</span>}
+          {pr.isBlockingDownstream && (
+            <span className="badge badge-blocking-downstream">
+              Blocking {Math.max(pr.blocksPrIds.length, pr.blocksIssueKeys.length)} PRs
+            </span>
+          )}
+          {pr.isBlockedByPr && (
+            <span className="badge badge-blocked-pr">
+              Blocked by {pr.blockedByPrIds.length} {pr.blockedByPrIds.length === 1 ? 'PR' : 'PRs'}
+            </span>
+          )}
           {!pr.convergence.converging && <span className="badge badge-warn">Not converging</span>}
         </div>
       </section>
@@ -883,8 +1014,8 @@ function PrDetail({
             <div className="pr-item-meta">
               <span>Human approvers: <strong>{pr.reviewStatus.humanApprovers.join(', ') || 'None'}</strong></span>
               <span>Bot approvers: <strong>{pr.reviewStatus.botApprovers.join(', ') || 'None'}</strong></span>
-              <span>Human blockers: <strong>{pr.reviewStatus.humanBlockers.join(', ') || 'None'}</strong></span>
-              <span>Bot blockers: <strong>{pr.reviewStatus.botBlockers.join(', ') || 'None'}</strong></span>
+              <span>Human changes requested: <strong>{pr.reviewStatus.humanRequesters.join(', ') || 'None'}</strong></span>
+              <span>Bot changes requested: <strong>{pr.reviewStatus.botRequesters.join(', ') || 'None'}</strong></span>
             </div>
           </div>
 

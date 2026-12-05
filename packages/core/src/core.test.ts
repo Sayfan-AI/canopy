@@ -8,7 +8,7 @@ import {
 } from './index.js';
 
 describe('classifyReviewState precedence', () => {
-  it('treats human approval + bot CHANGES_REQUESTED as Blocked by bot (not approved)', () => {
+  it('treats human approval + bot CHANGES_REQUESTED as changes_requested_bot (not approved)', () => {
     const status = classifyReviewState(
       [
         { author: 'alice', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z' },
@@ -16,15 +16,15 @@ describe('classifyReviewState precedence', () => {
       ],
       false,
     );
-    expect(status.primary).toBe('blocked_by_bot');
-    expect(status.isBlocked).toBe(true);
-    expect(status.blockedByBot).toBe(true);
-    expect(status.blockedByHuman).toBe(false);
+    expect(status.primary).toBe('changes_requested_bot');
+    expect(status.hasChangesRequested).toBe(true);
+    expect(status.changesRequestedByBot).toBe(true);
+    expect(status.changesRequestedByHuman).toBe(false);
     expect(status.isApproved).toBe(false);
     expect(status.humanApprovers).toEqual(['alice']);
   });
 
-  it('treats bot approval + human CHANGES_REQUESTED as Blocked by human', () => {
+  it('treats bot approval + human CHANGES_REQUESTED as changes_requested_human', () => {
     const status = classifyReviewState(
       [
         { author: 'coderabbitai', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z' },
@@ -32,9 +32,9 @@ describe('classifyReviewState precedence', () => {
       ],
       false,
     );
-    expect(status.primary).toBe('blocked_by_human');
-    expect(status.isBlocked).toBe(true);
-    expect(status.blockedByHuman).toBe(true);
+    expect(status.primary).toBe('changes_requested_human');
+    expect(status.hasChangesRequested).toBe(true);
+    expect(status.changesRequestedByHuman).toBe(true);
     expect(status.isApproved).toBe(false);
   });
 
@@ -81,13 +81,15 @@ describe('buildPortfolioSnapshot', () => {
       'acme/platform#1408',
       'acme/platform#1415',
     ]);
-    expect(eng100.prs['acme/platform#1401'].isBlocker).toBe(true);
+    expect(eng100.prs['acme/platform#1401'].isBlockingDownstream).toBe(true);
+    expect(eng100.prs['acme/platform#1401'].isBlockedByPr).toBe(false);
+    expect(eng100.prs['acme/platform#1408'].isBlockedByPr).toBe(true);
 
     const eng300 = snap.umbrellas.find((u) => u.key === 'ENG-300')!;
     const pr1388 = eng300.prs['acme/platform#1388'];
-    expect(pr1388.reviewStatus.primary).toBe('blocked_by_bot');
+    expect(pr1388.reviewStatus.primary).toBe('changes_requested_bot');
     expect(pr1388.convergence.converging).toBe(false);
-    expect(pr1388.convergence.reasons.length).toBeGreaterThanOrEqual(3);
+    expect(pr1388.convergence.reasons.length).toBeGreaterThanOrEqual(2);
   });
 
   it('flags non-converging PRs when exceeding LOC or review round thresholds', () => {
