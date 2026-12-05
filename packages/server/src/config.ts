@@ -22,6 +22,14 @@ export interface CanopyConfig {
     repos: Array<string | CanopyRepoConfig>;
   };
   linear?: {
+    /** Linear transport mode: "api" (GraphQL + LINEAR_API_KEY) or "mcp" (Streamable HTTP MCP client). */
+    mode?: 'api' | 'mcp';
+    /** Streamable HTTP MCP endpoint URL when mode is "mcp" (defaults to https://mcp.linear.app/mcp). */
+    mcpUrl?: string;
+    /** Optional MCP tool name for listing issues (defaults to "list_issues"). */
+    mcpToolName?: string;
+    /** Optional extra HTTP headers for MCP requests (avoid placing secrets here; prefer LINEAR_MCP_TOKEN in .env). */
+    mcpHeaders?: Record<string, string>;
     team?: string;
     project?: string;
     /** Explicit umbrella issue keys (e.g. ["FTL-100", "AST-200"]). If omitted, discovers top-level issues with sub-issues. */

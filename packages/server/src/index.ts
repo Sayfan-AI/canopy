@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DEFAULT_REVIEW_POLICY } from '@canopy/core';
 import { GitHubCodeHostAdapter } from './adapters/github.js';
+import { LinearMcpTrackerAdapter } from './adapters/linear-mcp.js';
 import { LinearTrackerAdapter } from './adapters/linear.js';
 import { createApp } from './app.js';
 import { loadCanopyConfig, resolveGitHubToken } from './config.js';
@@ -19,6 +20,9 @@ const wantsLive = config.mode === 'live' || (Boolean(config.github?.repos?.lengt
 if (wantsLive && config.github?.repos?.length) {
   const ghToken = resolveGitHubToken(config.github.user);
   const linearKey = process.env.LINEAR_API_KEY;
+  const linearMcpToken = process.env.LINEAR_MCP_TOKEN;
+  const wantsLinearMcp =
+    config.linear?.mode === 'mcp' || (config.linear?.mode !== 'api' && Boolean(config.linear?.mcpUrl));
   if (!ghToken) {
     throw new Error('Live mode requires GITHUB_TOKEN, GH_TOKEN, or an authenticated `gh` CLI account.');
   }
@@ -27,19 +31,29 @@ if (wantsLive && config.github?.repos?.length) {
     repos: config.github.repos,
     author: config.github.author,
   });
-  const tracker = linearKey
-    ? new LinearTrackerAdapter({
-        apiKey: linearKey,
+  const tracker = wantsLinearMcp
+    ? new LinearMcpTrackerAdapter({
+        mcpUrl: config.linear?.mcpUrl,
+        token: linearMcpToken,
+        headers: config.linear?.mcpHeaders,
+        toolName: config.linear?.mcpToolName,
         team: config.linear?.team,
         project: config.linear?.project,
         umbrellaKeys: config.linear?.umbrellaKeys,
       })
-    : {
-        name: 'GitHub-only (no LINEAR_API_KEY)',
-        async fetchUmbrellasAndIssues() {
-          return { umbrellas: [], issues: [] };
-        },
-      };
+    : linearKey
+      ? new LinearTrackerAdapter({
+          apiKey: linearKey,
+          team: config.linear?.team,
+          project: config.linear?.project,
+          umbrellaKeys: config.linear?.umbrellaKeys,
+        })
+      : {
+          name: 'GitHub-only (no LINEAR_API_KEY or Linear MCP configured)',
+          async fetchUmbrellasAndIssues() {
+            return { umbrellas: [], issues: [] };
+          },
+        };
 
   engine = new PortfolioEngine({
     mode: 'live',
