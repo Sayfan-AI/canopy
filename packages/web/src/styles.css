@@ -215,11 +215,11 @@ a:hover {
 }
 
 .sidebar-controls {
-  padding: 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   background: var(--bg-quiet);
 }
 
@@ -230,52 +230,108 @@ a:hover {
   gap: 8px;
 }
 
-.toggle-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.filter-select {
-  width: 100%;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 12.5px;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.chip {
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  border-radius: 999px;
-  padding: 3px 8px;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-}
-
-.chip.active {
-  background: var(--accent-tint);
+.filter-drawer-btn.active {
   border-color: var(--accent);
   color: var(--accent);
-  font-weight: 600;
+  background: var(--accent-tint);
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.filter-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.drawer-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
+}
+
+.chevron {
+  transition: transform 0.14s ease;
+  flex: 0 0 auto;
+}
+
+.chevron.open {
+  transform: rotate(90deg);
+}
+
+.chevron-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 20px;
+}
+
+.chevron-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tree-select-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.tree-issue-link {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.tree-issue-link:hover {
+  color: var(--accent);
+  background: var(--accent-tint);
+  text-decoration: none;
 }
 
 .sidebar-tree {
@@ -290,16 +346,14 @@ a:hover {
 
 .tree-row {
   width: 100%;
-  text-align: left;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-primary);
   border-radius: 6px;
-  padding: 6px 8px;
+  padding: 5px 7px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  cursor: pointer;
+  gap: 6px;
   font-size: 13px;
 }
 
@@ -313,22 +367,14 @@ a:hover {
 }
 
 .tree-row.chain-row {
-  padding-left: 22px;
+  padding-left: 18px;
   font-size: 12.5px;
   color: var(--text-secondary);
 }
 
 .tree-row.pr-row {
-  padding-left: 36px;
+  padding-left: 42px;
   font-size: 12px;
-}
-
-.tree-caret {
-  width: 14px;
-  font-size: 10px;
-  color: var(--text-muted);
-  flex: 0 0 14px;
-  text-align: center;
 }
 
 .dot {

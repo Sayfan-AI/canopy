@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { DependencyChain, PortfolioSnapshot, PullRequestNode, UmbrellaNode } from '@canopy/core';
 
-type FilterMode =
-  | 'all'
+type FilterId =
   | 'blockers'
   | 'blocked'
   | 'blocked_human'
@@ -18,20 +17,40 @@ type Selection =
   | { kind: 'chain'; umbrellaKey: string; chainId: string }
   | { kind: 'pr'; umbrellaKey: string; prId: string };
 
-const FILTER_OPTIONS: Array<{ id: FilterMode; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'blockers', label: 'Blockers' },
-  { id: 'blocked', label: 'Blocked' },
-  { id: 'blocked_human', label: 'Blocked: Human' },
-  { id: 'blocked_bot', label: 'Blocked: Bot' },
-  { id: 'approved', label: 'Approved' },
-  { id: 'approved_human', label: 'Approved: Human' },
-  { id: 'approved_bot', label: 'Approved: Bot' },
-  { id: 'waiting', label: 'Waiting Review' },
-  { id: 'not_converging', label: 'Not Converging' },
+const FILTER_OPTIONS: Array<{ id: FilterId; label: string }> = [
+  { id: 'blockers', label: 'Blockers (other PRs wait on it)' },
+  { id: 'blocked', label: 'Blocked (human or bot)' },
+  { id: 'blocked_human', label: 'Blocked by human' },
+  { id: 'blocked_bot', label: 'Blocked by bot' },
+  { id: 'approved', label: 'Approved (human or bot)' },
+  { id: 'approved_human', label: 'Approved by human' },
+  { id: 'approved_bot', label: 'Approved by bot' },
+  { id: 'waiting', label: 'Waiting review' },
+  { id: 'not_converging', label: 'Not converging' },
 ];
 
-function matchesFilter(pr: PullRequestNode, filter: FilterMode): boolean {
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      className={`chevron ${open ? 'open' : ''}`}
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M4.25 2.5L7.75 6L4.25 9.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function matchesSingleFilter(pr: PullRequestNode, filter: FilterId): boolean {
   switch (filter) {
     case 'blockers':
       return pr.isBlocker;
@@ -51,9 +70,15 @@ function matchesFilter(pr: PullRequestNode, filter: FilterMode): boolean {
       return pr.reviewStatus.primary === 'waiting_review';
     case 'not_converging':
       return !pr.convergence.converging;
-    default:
-      return true;
   }
+}
+
+function matchesActiveFilters(pr: PullRequestNode, activeFilters: Set<FilterId>): boolean {
+  if (activeFilters.size === 0) return true;
+  for (const f of activeFilters) {
+    if (matchesSingleFilter(pr, f)) return true;
+  }
+  return false;
 }
 
 function reviewBadgeLabel(primary: PullRequestNode['reviewStatus']['primary']): string {
@@ -88,10 +113,12 @@ export function App() {
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [hideInactive, setHideInactive] = useState(true);
-  const [filter, setFilter] = useState<FilterMode>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [activeFilters, setActiveFilters] = useState<Set<FilterId>>(() => new Set());
   const [expandedUmbrellas, setExpandedUmbrellas] = useState<Record<string, boolean>>({});
+  const [expandedChains, setExpandedChains] = useState<Record<string, boolean>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [activeTab, setActiveTab] = useState<string>('primary');
+  const [activeTab, setActiveTab] = useState<string>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
@@ -105,9 +132,14 @@ export function App() {
       .then((data: PortfolioSnapshot) => {
         if (!active) return;
         setSnapshot(data);
-        const initExp: Record<string, boolean> = {};
-        for (const u of data.umbrellas) initExp[u.key] = u.status === 'active';
-        setExpandedUmbrellas(initExp);
+        const initUmb: Record<string, boolean> = {};
+        const initChain: Record<string, boolean> = {};
+        for (const u of data.umbrellas) {
+          initUmb[u.key] = u.status === 'active';
+          for (const c of u.chains) initChain[c.id] = true;
+        }
+        setExpandedUmbrellas(initUmb);
+        setExpandedChains(initChain);
         if (data.umbrellas[0]) {
           setSelection({ kind: 'umbrella', umbrellaKey: data.umbrellas[0].key });
         }
@@ -141,6 +173,15 @@ export function App() {
     });
   }, [snapshot, hideInactive]);
 
+  function toggleFilter(id: FilterId) {
+    setActiveFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   async function handleRefresh() {
     const res = await fetch('/api/refresh', { method: 'POST' });
     if (res.ok) setSnapshot(await res.json());
@@ -148,7 +189,7 @@ export function App() {
 
   function selectItem(next: Selection) {
     setSelection(next);
-    setActiveTab('primary');
+    setActiveTab(next.kind === 'umbrella' ? 'overview' : 'primary');
     setMobileSidebarOpen(false);
   }
 
@@ -206,105 +247,181 @@ export function App() {
         <aside className={`sidebar ${mobileSidebarOpen ? 'mobile-open' : ''}`}>
           <div className="sidebar-controls">
             <div className="control-row">
-              <label className="toggle-label">
-                <input
-                  type="checkbox"
-                  checked={hideInactive}
-                  onChange={(e) => setHideInactive(e.target.checked)}
-                />
-                Hide inactive umbrellas
-              </label>
-              {filter !== 'all' && (
-                <button type="button" className="chip active" onClick={() => setFilter('all')}>
-                  Reset
+              <button
+                type="button"
+                className={`btn filter-drawer-btn ${filtersOpen || activeFilters.size > 0 ? 'active' : ''}`}
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-expanded={filtersOpen}
+              >
+                <Chevron open={filtersOpen} />
+                <span>Filters{activeFilters.size > 0 ? ` (${activeFilters.size})` : ''}</span>
+              </button>
+              {activeFilters.size > 0 && (
+                <button type="button" className="link-btn" onClick={() => setActiveFilters(new Set())}>
+                  Clear
                 </button>
               )}
             </div>
-            <div className="chip-row" role="group" aria-label="PR status filters">
-              {FILTER_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`chip ${filter === opt.id ? 'active' : ''}`}
-                  onClick={() => setFilter(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+
+            {filtersOpen && (
+              <div className="filter-drawer" role="group" aria-label="Filter PRs">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={hideInactive}
+                    onChange={(e) => setHideInactive(e.target.checked)}
+                  />
+                  <span>Hide inactive umbrellas</span>
+                </label>
+                <div className="drawer-divider" />
+                {FILTER_OPTIONS.map((opt) => (
+                  <label key={opt.id} className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={activeFilters.has(opt.id)}
+                      onChange={() => toggleFilter(opt.id)}
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           <nav className="sidebar-tree" aria-label="Umbrella hierarchy">
             {visibleUmbrellas.map((u) => {
-              const isExp = expandedUmbrellas[u.key] ?? true;
+              const isUmbExp = expandedUmbrellas[u.key] ?? true;
               const isUmbSel = selection?.kind === 'umbrella' && selection.umbrellaKey === u.key;
-              const filteredPrCount = Object.values(u.prs).filter((p) => matchesFilter(p, filter)).length;
+              const filteredPrCount = Object.values(u.prs).filter((p) =>
+                matchesActiveFilters(p, activeFilters),
+              ).length;
+
               return (
                 <div key={u.key} className="tree-umbrella">
-                  <button
-                    type="button"
-                    className={`tree-row ${isUmbSel ? 'selected' : ''}`}
-                    onClick={() => {
-                      setExpandedUmbrellas((prev) => ({ ...prev, [u.key]: !isExp }));
-                      selectItem({ kind: 'umbrella', umbrellaKey: u.key });
-                    }}
-                  >
-                    <span className="tree-caret">{isExp ? '▾' : '▸'}</span>
-                    <span className="dot" style={{ background: u.color }} />
-                    <span className="tree-label">{u.shortName}</span>
+                  <div className={`tree-row ${isUmbSel ? 'selected' : ''}`}>
+                    <button
+                      type="button"
+                      className="chevron-btn"
+                      aria-label={isUmbExp ? `Collapse ${u.shortName}` : `Expand ${u.shortName}`}
+                      aria-expanded={isUmbExp}
+                      onClick={() => setExpandedUmbrellas((prev) => ({ ...prev, [u.key]: !isUmbExp }))}
+                    >
+                      <Chevron open={isUmbExp} />
+                    </button>
+                    <button
+                      type="button"
+                      className="tree-select-btn"
+                      onClick={() => selectItem({ kind: 'umbrella', umbrellaKey: u.key })}
+                    >
+                      <span className="dot" style={{ background: u.color }} />
+                      <span className="tree-label">{u.shortName}</span>
+                    </button>
+                    <a
+                      className="tree-issue-link mono"
+                      href={u.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Open ${u.key}`}
+                    >
+                      {u.key}
+                    </a>
                     <span className="tree-count num">{filteredPrCount}</span>
-                  </button>
+                  </div>
 
-                  {isExp && (
+                  {isUmbExp && (
                     <div>
                       {u.chains.map((chain) => {
-                        const visibleNodes = chain.nodes.filter((n) => matchesFilter(u.prs[n.prId], filter));
+                        const visibleNodes = chain.nodes.filter((n) =>
+                          matchesActiveFilters(u.prs[n.prId], activeFilters),
+                        );
                         if (!visibleNodes.length) return null;
+                        const isChainExp = expandedChains[chain.id] ?? true;
                         const isChainSel = selection?.kind === 'chain' && selection.chainId === chain.id;
+
                         return (
                           <div key={chain.id}>
-                            <button
-                              type="button"
-                              className={`tree-row chain-row ${isChainSel ? 'selected' : ''}`}
-                              onClick={() => selectItem({ kind: 'chain', umbrellaKey: u.key, chainId: chain.id })}
-                            >
-                              <span className="tree-label">{chain.label}</span>
-                            </button>
-                            {visibleNodes.map((n) => {
-                              const pr = u.prs[n.prId];
-                              const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
-                              return (
-                                <button
-                                  key={pr.id}
-                                  type="button"
-                                  className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}
-                                  onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
-                                >
-                                  <span className="dot" style={{ background: statusDotColor(pr) }} />
-                                  <span className="tree-label mono">{pr.label}</span>
-                                  {pr.isBlocker && <span className="badge badge-blocker">B</span>}
-                                </button>
-                              );
-                            })}
+                            <div className={`tree-row chain-row ${isChainSel ? 'selected' : ''}`}>
+                              <button
+                                type="button"
+                                className="chevron-btn"
+                                aria-label={isChainExp ? `Collapse ${chain.label}` : `Expand ${chain.label}`}
+                                aria-expanded={isChainExp}
+                                onClick={() =>
+                                  setExpandedChains((prev) => ({ ...prev, [chain.id]: !isChainExp }))
+                                }
+                              >
+                                <Chevron open={isChainExp} />
+                              </button>
+                              <button
+                                type="button"
+                                className="tree-select-btn"
+                                onClick={() => selectItem({ kind: 'chain', umbrellaKey: u.key, chainId: chain.id })}
+                              >
+                                <span className="tree-label">{chain.label}</span>
+                              </button>
+                            </div>
+
+                            {isChainExp &&
+                              visibleNodes.map((n) => {
+                                const pr = u.prs[n.prId];
+                                const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
+                                return (
+                                  <div key={pr.id} className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}>
+                                    <button
+                                      type="button"
+                                      className="tree-select-btn"
+                                      onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
+                                    >
+                                      <span className="dot" style={{ background: statusDotColor(pr) }} />
+                                      <span className="tree-label mono">{pr.label}</span>
+                                    </button>
+                                    {pr.issueKey && (
+                                      <a
+                                        className="tree-issue-link mono"
+                                        href={pr.issueUrl ?? pr.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={`Open ${pr.issueKey}`}
+                                      >
+                                        {pr.issueKey}
+                                      </a>
+                                    )}
+                                    {pr.isBlocker && <span className="badge badge-blocker">B</span>}
+                                  </div>
+                                );
+                              })}
                           </div>
                         );
                       })}
+
                       {u.standalonePrIds
                         .map((id) => u.prs[id])
-                        .filter((pr) => pr && matchesFilter(pr, filter))
+                        .filter((pr) => pr && matchesActiveFilters(pr, activeFilters))
                         .map((pr) => {
                           const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
                           return (
-                            <button
-                              key={pr.id}
-                              type="button"
-                              className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}
-                              onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
-                            >
-                              <span className="dot" style={{ background: statusDotColor(pr) }} />
-                              <span className="tree-label mono">{pr.label}</span>
+                            <div key={pr.id} className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}>
+                              <button
+                                type="button"
+                                className="tree-select-btn"
+                                onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
+                              >
+                                <span className="dot" style={{ background: statusDotColor(pr) }} />
+                                <span className="tree-label mono">{pr.label}</span>
+                              </button>
+                              {pr.issueKey && (
+                                <a
+                                  className="tree-issue-link mono"
+                                  href={pr.issueUrl ?? pr.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`Open ${pr.issueKey}`}
+                                >
+                                  {pr.issueKey}
+                                </a>
+                              )}
                               {pr.isBlocker && <span className="badge badge-blocker">B</span>}
-                            </button>
+                            </div>
                           );
                         })}
                     </div>
@@ -322,7 +439,7 @@ export function App() {
           {snapshot && selectedUmbrella && selection?.kind === 'umbrella' && (
             <UmbrellaDetail
               umbrella={selectedUmbrella}
-              filter={filter}
+              activeFilters={activeFilters}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
@@ -377,7 +494,7 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
           >
-            {pr.issueKey}
+            {pr.issueKey} ↗
           </a>
         )}
         <span className={`badge badge-${pr.reviewStatus.primary}`}>
@@ -408,14 +525,14 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
 
 function UmbrellaDetail({
   umbrella,
-  filter,
+  activeFilters,
   activeTab,
   setActiveTab,
   onSelectPr,
   onSelectChain,
 }: {
   umbrella: UmbrellaNode;
-  filter: FilterMode;
+  activeFilters: Set<FilterId>;
   activeTab: string;
   setActiveTab: (t: string) => void;
   onSelectPr: (id: string) => void;
@@ -424,7 +541,7 @@ function UmbrellaDetail({
   const pct = umbrella.counts.totalPrs
     ? Math.round((umbrella.counts.mergedPrs / umbrella.counts.totalPrs) * 100)
     : 0;
-  const openPrs = Object.values(umbrella.prs).filter((p) => matchesFilter(p, filter));
+  const openPrs = Object.values(umbrella.prs).filter((p) => matchesActiveFilters(p, activeFilters));
 
   return (
     <div>
@@ -454,31 +571,97 @@ function UmbrellaDetail({
       <div className="tab-bar" role="tablist">
         <button
           type="button"
-          className={`tab-btn ${activeTab === 'primary' ? 'active' : ''}`}
-          onClick={() => setActiveTab('primary')}
-        >
-          Chains ({umbrella.chains.length})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'queue' ? 'active' : ''}`}
-          onClick={() => setActiveTab('queue')}
-        >
-          PR Queue ({openPrs.length})
-        </button>
-        <button
-          type="button"
           className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
           onClick={() => setActiveTab('overview')}
         >
           Overview
         </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'chains' ? 'active' : ''}`}
+          onClick={() => setActiveTab('chains')}
+        >
+          Chains ({umbrella.chains.length})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'open_prs' ? 'active' : ''}`}
+          onClick={() => setActiveTab('open_prs')}
+        >
+          All Open PRs ({openPrs.length})
+        </button>
       </div>
 
-      {activeTab === 'primary' && (
+      {activeTab === 'overview' && (
+        <div className="section-list">
+          <div className="card">
+            <div className="kv-grid num">
+              <div className="kv-box">
+                <div className="kv-label">Approved (Human)</div>
+                <div className="kv-value">{umbrella.counts.approvedHuman}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Approved (Bot Only)</div>
+                <div className="kv-value">{umbrella.counts.approvedBot}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Blocked by Human</div>
+                <div className="kv-value">{umbrella.counts.blockedHuman}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Blocked by Bot</div>
+                <div className="kv-value">{umbrella.counts.blockedBot}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Not Converging</div>
+                <div className="kv-value">{umbrella.counts.notConverging}</div>
+              </div>
+              <div className="kv-box">
+                <div className="kv-label">Blocker PRs</div>
+                <div className="kv-value">{umbrella.counts.blockers}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-title">
+              <span>Active Chains</span>
+              <button type="button" className="btn" onClick={() => setActiveTab('chains')}>
+                View all chains
+              </button>
+            </div>
+            <div className="chain-steps">
+              {umbrella.chains.map((chain) => {
+                const root = umbrella.prs[chain.rootBlockerId];
+                return (
+                  <div
+                    key={chain.id}
+                    className="pr-item"
+                    onClick={() => onSelectChain(chain.id)}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="pr-item-top">
+                      <strong>{chain.label}</strong>
+                      {root && (
+                        <span className={`badge badge-${root.reviewStatus.primary}`}>
+                          Root: {reviewBadgeLabel(root.reviewStatus.primary)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {umbrella.chains.length === 0 && <div className="empty-state">No multi-PR chains in this umbrella.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'chains' && (
         <div className="section-list">
           {umbrella.chains.map((chain) => {
-            const matching = chain.nodes.filter((n) => matchesFilter(umbrella.prs[n.prId], filter));
+            const matching = chain.nodes.filter((n) => matchesActiveFilters(umbrella.prs[n.prId], activeFilters));
             if (!matching.length) return null;
             return (
               <div key={chain.id} className="card">
@@ -500,7 +683,7 @@ function UmbrellaDetail({
             );
           })}
 
-          {umbrella.standalonePrIds.filter((id) => matchesFilter(umbrella.prs[id], filter)).length > 0 && (
+          {umbrella.standalonePrIds.filter((id) => matchesActiveFilters(umbrella.prs[id], activeFilters)).length > 0 && (
             <div className="card">
               <div className="card-title">
                 <span>Standalone Open PRs</span>
@@ -508,7 +691,7 @@ function UmbrellaDetail({
               <div className="chain-steps">
                 {umbrella.standalonePrIds
                   .map((id) => umbrella.prs[id])
-                  .filter((pr) => pr && matchesFilter(pr, filter))
+                  .filter((pr) => pr && matchesActiveFilters(pr, activeFilters))
                   .map((pr) => (
                     <PrCard key={pr.id} pr={pr} onClick={() => onSelectPr(pr.id)} />
                   ))}
@@ -518,51 +701,20 @@ function UmbrellaDetail({
 
           {openPrs.length === 0 && (
             <div className="card">
-              <div className="empty-state">No open PRs match the active filter.</div>
+              <div className="empty-state">No open PRs match the active filters.</div>
             </div>
           )}
         </div>
       )}
 
-      {activeTab === 'queue' && (
+      {activeTab === 'open_prs' && (
         <div className="card">
           <div className="chain-steps">
             {openPrs.length ? (
               openPrs.map((pr) => <PrCard key={pr.id} pr={pr} onClick={() => onSelectPr(pr.id)} />)
             ) : (
-              <div className="empty-state">No open PRs match the active filter.</div>
+              <div className="empty-state">No open PRs match the active filters.</div>
             )}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'overview' && (
-        <div className="card">
-          <div className="kv-grid num">
-            <div className="kv-box">
-              <div className="kv-label">Approved (Human)</div>
-              <div className="kv-value">{umbrella.counts.approvedHuman}</div>
-            </div>
-            <div className="kv-box">
-              <div className="kv-label">Approved (Bot Only)</div>
-              <div className="kv-value">{umbrella.counts.approvedBot}</div>
-            </div>
-            <div className="kv-box">
-              <div className="kv-label">Blocked by Human</div>
-              <div className="kv-value">{umbrella.counts.blockedHuman}</div>
-            </div>
-            <div className="kv-box">
-              <div className="kv-label">Blocked by Bot</div>
-              <div className="kv-value">{umbrella.counts.blockedBot}</div>
-            </div>
-            <div className="kv-box">
-              <div className="kv-label">Not Converging</div>
-              <div className="kv-value">{umbrella.counts.notConverging}</div>
-            </div>
-            <div className="kv-box">
-              <div className="kv-label">Blocker PRs</div>
-              <div className="kv-value">{umbrella.counts.blockers}</div>
-            </div>
           </div>
         </div>
       )}
@@ -589,7 +741,9 @@ function ChainDetail({
       <section className="detail-header">
         <div className="detail-title-row">
           <h1>{chain.label}</h1>
-          <span className="badge badge-neutral">{umbrella.shortName}</span>
+          <a className="badge badge-neutral mono" href={umbrella.url} target="_blank" rel="noopener noreferrer">
+            {umbrella.key} ↗
+          </a>
         </div>
         <p className="detail-desc">
           Ordered merge pipeline from root blocker to tail. Each PR waits on the previous PR in the chain.
