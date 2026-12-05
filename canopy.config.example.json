@@ -1,0 +1,18 @@
+{
+  "issueTracker": {
+    "type": "linear",
+    "umbrellaIds": ["ENG-100", "ENG-200"]
+  },
+  "codeHost": {
+    "type": "github",
+    "repos": ["acme/platform", "acme/platform-infra"],
+    "author": "octocat"
+  },
+  "reviewPolicy": {
+    "botLogins": ["coderabbitai", "coderabbitai[bot]", "greptile-apps", "github-actions[bot]"],
+    "maxReviewRounds": 4,
+    "maxLoc": 2500,
+    "staleHours": 24
+  },
+  "reconcileIntervalSeconds": 900
+}

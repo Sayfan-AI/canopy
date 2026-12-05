@@ -1,0 +1,22 @@
+{
+  "name": "canopy",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Real-time umbrella, PR dependency chain, and review convergence tracker for stacked pull requests",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,green \"npm run dev -w @canopy/server\" \"npm run dev -w @canopy/web\"",
+    "build": "npm run build -w @canopy/core && npm run build -w @canopy/server && npm run build -w @canopy/web",
+    "test": "npm run test -w @canopy/core && npm run test -w @canopy/server",
+    "start": "npm run start -w @canopy/server"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}
