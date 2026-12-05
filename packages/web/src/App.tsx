@@ -174,14 +174,14 @@ function matchesActiveFilters(pr: PullRequestNode, activeFilters: Set<FilterId>)
   return true;
 }
 
-function reviewBadgeLabel(primary: PullRequestNode['reviewStatus']['primary']): string {
-  switch (primary) {
+function reviewBadgeLabel(status: PullRequestNode['reviewStatus']): string {
+  switch (status.primary) {
     case 'changes_requested_human':
       return 'Changes requested (human)';
     case 'changes_requested_bot':
       return 'Changes requested (bot)';
     case 'approved_human':
-      return 'Approved (human)';
+      return status.approvedByBot ? 'Approved (human+bot)' : 'Approved (human)';
     case 'approved_bot':
       return 'Approved (bot)';
     case 'waiting_review':
@@ -229,8 +229,8 @@ function MarkerBadges({ hasB, hasF, hasNC }: { hasB: boolean; hasF: boolean; has
 
 function statusDotColor(pr: PullRequestNode): string {
   if (pr.reviewStatus.hasChangesRequested) return '#d9483b';
-  if (pr.reviewStatus.approvedByHuman) return '#1b707b';
-  if (pr.reviewStatus.approvedByBot) return '#2f9e66';
+  if (pr.reviewStatus.approvedByHuman) return '#27ae60';
+  if (pr.reviewStatus.approvedByBot) return '#38a169';
   if (pr.reviewStatus.primary === 'waiting_review') return '#d9822b';
   return '#848378';
 }
@@ -932,7 +932,7 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
         )}
         {pr.readyToMerge && <span className="badge badge-ready">Ready to merge</span>}
         <span className={`badge badge-${pr.reviewStatus.primary}`}>
-          {reviewBadgeLabel(pr.reviewStatus.primary)}
+          {reviewBadgeLabel(pr.reviewStatus)}
         </span>
         {pr.isBlockingDownstream && (
           <span className="badge badge-blocking-downstream">
@@ -1123,7 +1123,7 @@ function UmbrellaDetail({
                       )}
                       {root && (
                         <span className={`badge badge-${root.reviewStatus.primary}`}>
-                          Root: {reviewBadgeLabel(root.reviewStatus.primary)}
+                          Root: {reviewBadgeLabel(root.reviewStatus)}
                         </span>
                       )}
                     </div>
@@ -1328,7 +1328,7 @@ function PrDetail({
           )}
           {pr.readyToMerge && <span className="badge badge-ready">Ready to merge</span>}
           <span className={`badge badge-${pr.reviewStatus.primary}`}>
-            {reviewBadgeLabel(pr.reviewStatus.primary)}
+            {reviewBadgeLabel(pr.reviewStatus)}
           </span>
           {pr.isBlockingDownstream && (
             <span className="badge badge-blocking-downstream">
