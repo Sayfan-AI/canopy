@@ -391,7 +391,28 @@ export function App() {
     setSelection(next);
     setActiveTab(next.kind === 'umbrella' ? 'overview' : 'primary');
     setMobileSidebarOpen(false);
+
+    if (next.kind === 'umbrella') {
+      setExpandedUmbrellas((prev) => ({ ...prev, [next.umbrellaKey]: true }));
+    } else if (next.kind === 'chain') {
+      setExpandedUmbrellas((prev) => ({ ...prev, [next.umbrellaKey]: true }));
+      setExpandedChains((prev) => ({ ...prev, [next.chainId]: true }));
+    } else if (next.kind === 'pr') {
+      setExpandedUmbrellas((prev) => ({ ...prev, [next.umbrellaKey]: true }));
+      const umb = snapshot?.umbrellas.find((u) => u.key === next.umbrellaKey);
+      const parentChain = umb?.chains.find((c) => c.nodes.some((n) => n.prId === next.prId));
+      if (parentChain) {
+        setExpandedChains((prev) => ({ ...prev, [parentChain.id]: true }));
+      }
+    }
   }
+
+  useEffect(() => {
+    const el = document.querySelector('.sidebar-tree .tree-row.selected');
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [selection]);
 
   const selectedUmbrella: UmbrellaNode | undefined = useMemo(() => {
     if (!snapshot || selection.kind === 'home' || selection.kind === 'attention') return undefined;
@@ -866,6 +887,7 @@ export function App() {
               activeFilters={activeFilters}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
+              onGoHome={() => selectItem({ kind: 'home' })}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
               onSelectChain={(chainId) => selectItem({ kind: 'chain', umbrellaKey: selectedUmbrella.key, chainId })}
             />
@@ -878,6 +900,8 @@ export function App() {
               activeFilters={activeFilters}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
+              onGoHome={() => selectItem({ kind: 'home' })}
+              onGoUmbrella={() => selectItem({ kind: 'umbrella', umbrellaKey: selectedUmbrella.key })}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
             />
           )}
@@ -888,6 +912,9 @@ export function App() {
               pr={selectedPr}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
+              onGoHome={() => selectItem({ kind: 'home' })}
+              onGoUmbrella={() => selectItem({ kind: 'umbrella', umbrellaKey: selectedUmbrella.key })}
+              onGoChain={(chainId) => selectItem({ kind: 'chain', umbrellaKey: selectedUmbrella.key, chainId })}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
             />
           )}
@@ -1165,6 +1192,7 @@ function UmbrellaDetail({
   activeFilters,
   activeTab,
   setActiveTab,
+  onGoHome,
   onSelectPr,
   onSelectChain,
 }: {
@@ -1172,6 +1200,7 @@ function UmbrellaDetail({
   activeFilters: Set<FilterId>;
   activeTab: string;
   setActiveTab: (t: string) => void;
+  onGoHome: () => void;
   onSelectPr: (id: string) => void;
   onSelectChain: (id: string) => void;
 }) {
@@ -1183,6 +1212,13 @@ function UmbrellaDetail({
   return (
     <div>
       <section className="detail-header">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <button type="button" className="breadcrumb-btn" onClick={onGoHome}>
+            All Umbrellas
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <span className="breadcrumb-current">{umbrella.shortName}</span>
+        </nav>
         <div className="detail-title-row">
           <span className="dot" style={{ background: umbrella.color }} />
           <h1>{umbrella.title}</h1>
@@ -1394,6 +1430,8 @@ function ChainDetail({
   activeFilters,
   activeTab,
   setActiveTab,
+  onGoHome,
+  onGoUmbrella,
   onSelectPr,
 }: {
   umbrella: UmbrellaNode;
@@ -1401,6 +1439,8 @@ function ChainDetail({
   activeFilters: Set<FilterId>;
   activeTab: string;
   setActiveTab: (t: string) => void;
+  onGoHome: () => void;
+  onGoUmbrella: () => void;
   onSelectPr: (id: string) => void;
 }) {
   const prs = chain.nodes
@@ -1409,6 +1449,17 @@ function ChainDetail({
   return (
     <div>
       <section className="detail-header">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <button type="button" className="breadcrumb-btn" onClick={onGoHome}>
+            All Umbrellas
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <button type="button" className="breadcrumb-btn" onClick={onGoUmbrella}>
+            {umbrella.shortName}
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <span className="breadcrumb-current">{chain.label}</span>
+        </nav>
         <div className="detail-title-row">
           <h1>{chain.label}</h1>
           {chain.issueKey && chain.issueUrl && (
@@ -1489,17 +1540,43 @@ function PrDetail({
   pr,
   activeTab,
   setActiveTab,
+  onGoHome,
+  onGoUmbrella,
+  onGoChain,
   onSelectPr,
 }: {
   umbrella: UmbrellaNode;
   pr: PullRequestNode;
   activeTab: string;
   setActiveTab: (t: string) => void;
+  onGoHome: () => void;
+  onGoUmbrella: () => void;
+  onGoChain: (chainId: string) => void;
   onSelectPr: (id: string) => void;
 }) {
+  const parentChain = umbrella.chains.find((c) => c.nodes.some((n) => n.prId === pr.id));
   return (
     <div>
       <section className="detail-header">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <button type="button" className="breadcrumb-btn" onClick={onGoHome}>
+            All Umbrellas
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <button type="button" className="breadcrumb-btn" onClick={onGoUmbrella}>
+            {umbrella.shortName}
+          </button>
+          {parentChain && (
+            <>
+              <span className="breadcrumb-sep">/</span>
+              <button type="button" className="breadcrumb-btn" onClick={() => onGoChain(parentChain.id)}>
+                {parentChain.label}
+              </button>
+            </>
+          )}
+          <span className="breadcrumb-sep">/</span>
+          <span className="breadcrumb-current mono">{pr.label}</span>
+        </nav>
         <div className="detail-title-row">
           <h1>{pr.title}</h1>
         </div>
