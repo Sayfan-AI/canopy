@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { PortfolioEngine } from './sync.js';
+import { OutboundWebhookDispatcher } from './webhooks.js';
 
 describe('Canopy API & Webhooks', () => {
   it('serves initial snapshot and applies GitHub review webhook incrementally', async () => {
@@ -79,5 +80,66 @@ describe('Canopy API & Webhooks', () => {
     expect(delAttn.status).toBe(200);
     const snap2 = await (await app.request('/api/snapshot')).json();
     expect(snap2.attention.some((a: any) => a.id === 'sess-custom-1')).toBe(false);
+  });
+
+  it('emits deterministic transition events and dispatches signed outbound webhooks', async () => {
+    const deliveries: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+    const dispatcher = new OutboundWebhookDispatcher([], {
+      fetchFn: async (url, init) => {
+        deliveries.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+        return { ok: true, status: 200 };
+      },
+    });
+    const engine = new PortfolioEngine({ mode: 'demo', webhookDispatcher: dispatcher });
+    await engine.fullSync();
+    const app = createApp(engine);
+
+    const regRes = await app.request('/api/webhooks/outbound', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'agent-hook',
+        url: 'https://agent.example.com/canopy',
+        events: ['pr.changes_requested', 'attention.added'],
+        secret: 'top-secret',
+      }),
+    });
+    expect(regRes.status).toBe(200);
+
+    // Trigger a bot changes_requested review on Warp PR #1401 (which was previously approved)
+    await app.request('/api/webhooks/github', {
+      method: 'POST',
+      headers: { 'x-github-event': 'pull_request_review', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        repository: { full_name: 'starworks/warp-drive' },
+        pull_request: { number: 1401 },
+        review: {
+          user: { login: 'coderabbitai', type: 'Bot' },
+          state: 'changes_requested',
+          submitted_at: new Date().toISOString(),
+        },
+      }),
+    });
+
+    // Trigger an attention.added transition
+    await app.request('/api/attention', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'sess-hook-test',
+        source: 'cmux',
+        session: 'workspace:7',
+        summary: 'Ready for decision',
+      }),
+    });
+
+    expect(deliveries.length).toBe(2);
+    expect(deliveries[0].headers['x-canopy-signature-256']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(deliveries[0].body.events.some((e: any) => e.type === 'pr.changes_requested')).toBe(true);
+    expect(deliveries[1].body.events.some((e: any) => e.type === 'attention.added')).toBe(true);
+
+    const recentRes = await app.request('/api/events/recent');
+    const recent = await recentRes.json();
+    expect(recent.length).toBeGreaterThanOrEqual(2);
   });
 });

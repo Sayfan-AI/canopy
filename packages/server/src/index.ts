@@ -46,12 +46,14 @@ if (wantsLive && config.github?.repos?.length) {
     tracker,
     codeHost,
     policy: { ...DEFAULT_REVIEW_POLICY, ...(config.policy ?? {}) },
+    outboundWebhooks: config.outboundWebhooks,
   });
   console.log(`Canopy loaded live config from ${configPath}`);
 } else {
   engine = new PortfolioEngine({
     mode: 'demo',
     policy: { ...DEFAULT_REVIEW_POLICY, ...(config.policy ?? {}) },
+    outboundWebhooks: config.outboundWebhooks,
   });
   console.log('Canopy running in demo mode (create ~/.config/canopy/config.json for live repos)');
 }

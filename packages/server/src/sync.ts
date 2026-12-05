@@ -1,11 +1,13 @@
 import {
   AttentionItem,
   buildPortfolioSnapshot,
+  CanopyTransitionEvent,
   ChainMetadata,
   CodeHostAdapter,
   DEFAULT_REVIEW_POLICY,
   DemoCodeHostAdapter,
   DemoTrackerAdapter,
+  diffSnapshots,
   getDemoAttentionItems,
   getDemoChainMeta,
   InMemoryStateStore,
@@ -17,8 +19,14 @@ import {
   ReviewPolicy,
   StateStore,
 } from '@canopy/core';
+import {
+  OutboundWebhookConfig,
+  OutboundWebhookDispatcher,
+  RegisteredWebhook,
+} from './webhooks.js';
 
 export type SnapshotListener = (snapshot: PortfolioSnapshot) => void;
+export type TransitionListener = (events: CanopyTransitionEvent[]) => void;
 
 export class PortfolioEngine {
   private readonly store: StateStore;
@@ -27,6 +35,9 @@ export class PortfolioEngine {
   private readonly mode: 'live' | 'demo';
   private readonly policy: ReviewPolicy;
   private readonly listeners = new Set<SnapshotListener>();
+  private readonly transitionListeners = new Set<TransitionListener>();
+  private readonly webhooks: OutboundWebhookDispatcher;
+  private recentEvents: CanopyTransitionEvent[] = [];
 
   // Cached raw entities so webhooks can apply incremental updates without a full repoll
   private umbrellas: RawUmbrella[] = [];
@@ -39,12 +50,15 @@ export class PortfolioEngine {
     codeHost?: CodeHostAdapter;
     mode?: 'live' | 'demo';
     policy?: ReviewPolicy;
+    outboundWebhooks?: OutboundWebhookConfig[];
+    webhookDispatcher?: OutboundWebhookDispatcher;
   }) {
     this.store = opts?.store ?? new InMemoryStateStore();
     this.tracker = opts?.tracker ?? new DemoTrackerAdapter();
     this.codeHost = opts?.codeHost ?? new DemoCodeHostAdapter();
     this.mode = opts?.mode ?? 'demo';
     this.policy = opts?.policy ?? DEFAULT_REVIEW_POLICY;
+    this.webhooks = opts?.webhookDispatcher ?? new OutboundWebhookDispatcher(opts?.outboundWebhooks ?? []);
   }
 
   subscribe(listener: SnapshotListener): () => void {
@@ -52,6 +66,29 @@ export class PortfolioEngine {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  subscribeTransitions(listener: TransitionListener): () => void {
+    this.transitionListeners.add(listener);
+    return () => {
+      this.transitionListeners.delete(listener);
+    };
+  }
+
+  getRecentEvents(): CanopyTransitionEvent[] {
+    return this.recentEvents.slice();
+  }
+
+  listOutboundWebhooks(): RegisteredWebhook[] {
+    return this.webhooks.list();
+  }
+
+  registerOutboundWebhook(cfg: OutboundWebhookConfig): RegisteredWebhook {
+    return this.webhooks.register(cfg);
+  }
+
+  removeOutboundWebhook(id: string): boolean {
+    return this.webhooks.remove(id);
   }
 
   get clientCount(): number {
@@ -147,7 +184,8 @@ export class PortfolioEngine {
   }
 
   private async recomputeAndBroadcast(): Promise<PortfolioSnapshot> {
-    const [chainMeta, attention] = await Promise.all([
+    const [prevSnapshot, chainMeta, attention] = await Promise.all([
+      this.store.getSnapshot(),
       this.store.getChainMeta(),
       this.store.getAttention(),
     ]);
@@ -165,6 +203,16 @@ export class PortfolioEngine {
     for (const listener of this.listeners) {
       listener(snapshot);
     }
+
+    const transitions = diffSnapshots(prevSnapshot, snapshot);
+    if (transitions.length > 0) {
+      this.recentEvents = [...transitions, ...this.recentEvents].slice(0, 50);
+      for (const listener of this.transitionListeners) {
+        listener(transitions);
+      }
+      await this.webhooks.dispatch(transitions);
+    }
+
     return snapshot;
   }
 }

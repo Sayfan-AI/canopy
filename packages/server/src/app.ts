@@ -96,13 +96,52 @@ export function createApp(engine: PortfolioEngine, opts?: { githubWebhookSecret?
     return c.json({ ok: true, count: snap.attention.length });
   });
 
+  // Recent deterministic transition events & outbound webhook subscriptions for agents
+  app.get('/api/events/recent', (c) => {
+    return c.json(engine.getRecentEvents());
+  });
+
+  app.get('/api/webhooks/outbound', (c) => {
+    return c.json(engine.listOutboundWebhooks());
+  });
+
+  app.post('/api/webhooks/outbound', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      id?: string;
+      url?: string;
+      events?: Array<any>;
+      secret?: string;
+      headers?: Record<string, string>;
+    };
+    if (!body.url) {
+      return c.json({ error: 'Field "url" is required' }, 400);
+    }
+    const registered = engine.registerOutboundWebhook({
+      id: body.id,
+      url: body.url,
+      events: body.events,
+      secret: body.secret,
+      headers: body.headers,
+    });
+    return c.json({ ok: true, webhook: registered });
+  });
+
+  app.delete('/api/webhooks/outbound/:id', (c) => {
+    const id = decodeURIComponent(c.req.param('id'));
+    const removed = engine.removeOutboundWebhook(id);
+    return c.json({ ok: true, removed });
+  });
+
   app.get('/api/events', (c) => {
     return streamSSE(c, async (stream) => {
       const initial = await engine.getSnapshot();
       await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(initial) });
 
-      const unsub = engine.subscribe((snap) => {
+      const unsubSnap = engine.subscribe((snap) => {
         void stream.writeSSE({ event: 'snapshot', data: JSON.stringify(snap) });
+      });
+      const unsubTransitions = engine.subscribeTransitions((events) => {
+        void stream.writeSSE({ event: 'transition', data: JSON.stringify(events) });
       });
 
       const heartbeat = setInterval(() => {
@@ -111,7 +150,8 @@ export function createApp(engine: PortfolioEngine, opts?: { githubWebhookSecret?
 
       stream.onAbort(() => {
         clearInterval(heartbeat);
-        unsub();
+        unsubSnap();
+        unsubTransitions();
       });
 
       await new Promise(() => {});

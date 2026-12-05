@@ -203,3 +203,24 @@ export interface PortfolioSnapshot {
   umbrellas: UmbrellaNode[];
   attention: AttentionItem[];
 }
+
+export type CanopyTransitionType =
+  | 'pr.ready_to_merge'
+  | 'pr.changes_requested'
+  | 'pr.ci_failed'
+  | 'pr.not_converging'
+  | 'pr.merged_or_closed'
+  | 'attention.added';
+
+export interface CanopyTransitionEvent {
+  id: string;
+  type: CanopyTransitionType;
+  timestamp: string;
+  umbrellaKey?: string;
+  prId?: string;
+  prLabel?: string;
+  issueKey?: string;
+  url?: string;
+  summary: string;
+  details?: Record<string, unknown>;
+}

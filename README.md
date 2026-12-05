@@ -39,12 +39,14 @@ Webhook endpoints (optional `GITHUB_WEBHOOK_SECRET` and `LINEAR_WEBHOOK_SECRET` 
 - `POST /api/webhooks/github` (`pull_request`, `pull_request_review`, `check_suite`)
 - `POST /api/webhooks/linear` (`Issue`, `IssueRelation`)
 
-## Agent APIs
+## Agent APIs & Outbound Webhooks
 
 - `PUT /api/chains/:id/meta` (`{ title?, description? }`): let supervisor agents attach human-readable titles and short descriptions to chains.
 - `DELETE /api/chains/:id/meta`: remove a chain annotation.
 - `POST /api/attention` (`{ id, source, session, summary, umbrellaKey?, prId? }`): report an agent session (such as a `cmux` workspace) waiting on human input. Surfaces in the topbar `Waiting on you (N)` pill and dedicated view.
 - `DELETE /api/attention/:id`: dismiss a resolved attention item.
+- `GET /api/events/recent`: inspect the last 50 deterministic state-transition events (`pr.ready_to_merge`, `pr.changes_requested`, `pr.ci_failed`, `pr.not_converging`, `pr.merged_or_closed`, `attention.added`).
+- `GET / POST / DELETE /api/webhooks/outbound` (or `outboundWebhooks` in `~/.config/canopy/config.json`): register agent webhook endpoints to be woken up in real time on filtered state transitions, with optional `X-Canopy-Signature-256` HMAC signing.
 
 ## Scripts
 

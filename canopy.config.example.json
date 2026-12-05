@@ -18,5 +18,20 @@
     "maxLoc": 2500,
     "staleHours": 24
   },
-  "reconcileIntervalSeconds": 900
+  "reconcileIntervalSeconds": 900,
+  "outboundWebhooks": [
+    {
+      "id": "supervisor-agent",
+      "url": "https://your-agent-webhook.example.com/canopy",
+      "events": [
+        "pr.ready_to_merge",
+        "pr.changes_requested",
+        "pr.ci_failed",
+        "pr.not_converging",
+        "pr.merged_or_closed",
+        "attention.added"
+      ],
+      "secret": "optional-hmac-secret"
+    }
+  ]
 }
