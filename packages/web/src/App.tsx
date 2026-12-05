@@ -481,11 +481,7 @@ export function App() {
       }
     } else if (next.kind === 'workspace') {
       setExpandedUmbrellas((prev) => ({ ...prev, [next.umbrellaKey]: true }));
-      const umb = snapshot?.umbrellas.find((u) => u.key === next.umbrellaKey);
-      const parentChain = umb?.chains.find((c) => c.workspaceIds?.includes(next.workspaceId));
-      if (parentChain) {
-        setExpandedChains((prev) => ({ ...prev, [parentChain.id]: true }));
-      }
+      setExpandedChains((prev) => ({ ...prev, [`${next.umbrellaKey}:__workspaces__`]: true }));
     }
   }
 
@@ -908,52 +904,6 @@ export function App() {
                                   </div>
                                 );
                               })}
-
-                            {isChainExp &&
-                              activeFilters.size === 0 &&
-                              (chain.workspaceIds ?? [])
-                                .map((wsId) => (u.workspaces ?? []).find((w) => w.id === wsId))
-                                .filter((ws): ws is WorkspaceLeaf => Boolean(ws))
-                                .map((ws) => {
-                                  const isWsSel = selection?.kind === 'workspace' && selection.workspaceId === ws.id;
-                                  const wsStarKey = `w:${ws.id}`;
-                                  return (
-                                    <div key={ws.id} className={`tree-row pr-row workspace-row ${isWsSel ? 'selected' : ''}`}>
-                                      <button
-                                        type="button"
-                                        className="tree-select-btn"
-                                        onClick={() => selectItem({ kind: 'workspace', umbrellaKey: u.key, workspaceId: ws.id })}
-                                      >
-                                        <span className="dot dot-workspace" title="Workspace without a PR yet" />
-                                        <span className="tree-label" title={ws.issueTitle}>{ws.issueTitle}</span>
-                                      </button>
-                                      {ws.issueUrl ? (
-                                        <a
-                                          className="tree-issue-link mono"
-                                          href={ws.issueUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          title={`Open ${ws.issueKey}`}
-                                        >
-                                          {ws.issueKey}
-                                        </a>
-                                      ) : (
-                                        <span className="tree-issue-link mono">{ws.issueKey}</span>
-                                      )}
-                                      <span className="badge badge-no-pr" title="Workspace with no PR opened yet">
-                                        No PR
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className={`star-btn ${starred.has(wsStarKey) ? 'starred' : ''}`}
-                                        onClick={(e) => toggleStar(wsStarKey, e)}
-                                        aria-label={`Star ${ws.issueKey}`}
-                                      >
-                                        {starred.has(wsStarKey) ? '★' : '☆'}
-                                      </button>
-                                    </div>
-                                  );
-                                })}
                           </div>
                         );
                       })}
@@ -1030,49 +980,84 @@ export function App() {
                         })}
 
                       {activeFilters.size === 0 &&
-                        (u.workspaces ?? [])
-                          .filter((ws) => !u.chains.some((c) => c.workspaceIds?.includes(ws.id)))
-                          .filter((ws) => !starredOnly || starred.has(`u:${u.key}`) || starred.has(`w:${ws.id}`))
-                          .map((ws) => {
-                            const isWsSel = selection?.kind === 'workspace' && selection.workspaceId === ws.id;
-                            const wsStarKey = `w:${ws.id}`;
-                            return (
-                              <div key={ws.id} className={`tree-row pr-row workspace-row ${isWsSel ? 'selected' : ''}`}>
+                        (() => {
+                          const visibleWorkspaces = (u.workspaces ?? []).filter(
+                            (ws) => !starredOnly || starred.has(`u:${u.key}`) || starred.has(`w:${ws.id}`),
+                          );
+                          if (visibleWorkspaces.length === 0) return null;
+                          const wsGroupId = `${u.key}:__workspaces__`;
+                          const isWsGroupExp = Boolean(expandedChains[wsGroupId]);
+                          return (
+                            <div key={wsGroupId} className="tree-group">
+                              <div className="tree-row chain-row workspace-group-row">
+                                <button
+                                  type="button"
+                                  className="chevron-btn"
+                                  onClick={() =>
+                                    setExpandedChains((prev) => ({ ...prev, [wsGroupId]: !prev[wsGroupId] }))
+                                  }
+                                  aria-expanded={isWsGroupExp}
+                                  aria-label={isWsGroupExp ? 'Collapse non-PR workspaces' : 'Expand non-PR workspaces'}
+                                >
+                                  <Chevron open={isWsGroupExp} />
+                                </button>
                                 <button
                                   type="button"
                                   className="tree-select-btn"
-                                  onClick={() => selectItem({ kind: 'workspace', umbrellaKey: u.key, workspaceId: ws.id })}
+                                  onClick={() =>
+                                    setExpandedChains((prev) => ({ ...prev, [wsGroupId]: !prev[wsGroupId] }))
+                                  }
                                 >
-                                  <span className="dot dot-workspace" title="Workspace without a PR yet" />
-                                  <span className="tree-label" title={ws.issueTitle}>{ws.issueTitle}</span>
+                                  <span className="dot dot-workspace" />
+                                  <span className="tree-label">Workspaces (No PR)</span>
                                 </button>
-                                {ws.issueUrl ? (
-                                  <a
-                                    className="tree-issue-link mono"
-                                    href={ws.issueUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={`Open ${ws.issueKey}`}
-                                  >
-                                    {ws.issueKey}
-                                  </a>
-                                ) : (
-                                  <span className="tree-issue-link mono">{ws.issueKey}</span>
-                                )}
-                                <span className="badge badge-no-pr" title="Workspace with no PR opened yet">
-                                  No PR
-                                </span>
-                                <button
-                                  type="button"
-                                  className={`star-btn ${starred.has(wsStarKey) ? 'starred' : ''}`}
-                                  onClick={(e) => toggleStar(wsStarKey, e)}
-                                  aria-label={`Star ${ws.issueKey}`}
-                                >
-                                  {starred.has(wsStarKey) ? '★' : '☆'}
-                                </button>
+                                <span className="badge badge-no-pr num">{visibleWorkspaces.length}</span>
                               </div>
-                            );
-                          })}
+
+                              {isWsGroupExp &&
+                                visibleWorkspaces.map((ws) => {
+                                  const isWsSel = selection?.kind === 'workspace' && selection.workspaceId === ws.id;
+                                  const wsStarKey = `w:${ws.id}`;
+                                  return (
+                                    <div key={ws.id} className={`tree-row pr-row workspace-row ${isWsSel ? 'selected' : ''}`}>
+                                      <button
+                                        type="button"
+                                        className="tree-select-btn"
+                                        onClick={() => selectItem({ kind: 'workspace', umbrellaKey: u.key, workspaceId: ws.id })}
+                                      >
+                                        <span className="dot dot-workspace" title="Workspace without a PR" />
+                                        <span className="tree-label" title={ws.issueTitle}>{ws.issueTitle}</span>
+                                      </button>
+                                      {ws.issueUrl ? (
+                                        <a
+                                          className="tree-issue-link mono"
+                                          href={ws.issueUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title={`Open ${ws.issueKey}`}
+                                        >
+                                          {ws.issueKey}
+                                        </a>
+                                      ) : (
+                                        <span className="tree-issue-link mono">{ws.issueKey}</span>
+                                      )}
+                                      <span className="badge badge-no-pr" title="Workspace without an associated PR">
+                                        No PR
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className={`star-btn ${starred.has(wsStarKey) ? 'starred' : ''}`}
+                                        onClick={(e) => toggleStar(wsStarKey, e)}
+                                        aria-label={`Star ${ws.issueKey}`}
+                                      >
+                                        {starred.has(wsStarKey) ? '★' : '☆'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                            </div>
+                          );
+                        })()}
                     </div>
                   )}
                 </div>
@@ -1683,7 +1668,7 @@ function UmbrellaDetail({
                     <div className="pr-card-top">
                       <span className="dot dot-workspace" />
                       <span className="mono">{ws.issueKey}</span>
-                      <span className="badge badge-no-pr">No PR yet</span>
+                      <span className="badge badge-no-pr">No PR</span>
                       <span className="badge badge-neutral">{ws.issueState}</span>
                       <span className="badge badge-neutral mono">{ws.source}</span>
                     </div>
@@ -2040,7 +2025,7 @@ function WorkspaceDetail({
         </div>
         <div className="detail-title-row">
           <h2 className="detail-title">{workspace.issueTitle}</h2>
-          <span className="badge badge-no-pr">No PR yet</span>
+          <span className="badge badge-no-pr">No PR</span>
           <span className="badge badge-neutral">{workspace.issueState}</span>
           {workspace.issueUrl ? (
             <a
@@ -2056,7 +2041,7 @@ function WorkspaceDetail({
           )}
         </div>
         <p className="detail-subtitle">
-          Active local workspace linked to {workspace.issueKey} under {umbrella.key}. No pull request has been opened for this issue yet.
+          Active local workspace linked to {workspace.issueKey} under {umbrella.key}. No pull request is associated with this issue.
         </p>
       </section>
 

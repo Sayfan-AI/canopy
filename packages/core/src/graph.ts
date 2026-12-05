@@ -306,15 +306,6 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
     }
     uWorkspaces.sort((a, b) => a.issueKey.localeCompare(b.issueKey));
 
-    // Attach workspace leaves to mid-level chains if their issue is a child of that chain's issue
-    for (const chain of chains) {
-      if (!chain.issueKey) continue;
-      const matched = uWorkspaces
-        .filter((ws) => issueByKey.get(ws.issueKey)?.parentIssueKey === chain.issueKey)
-        .map((ws) => ws.id);
-      if (matched.length > 0) chain.workspaceIds = matched;
-    }
-
     const counts: UmbrellaCounts = {
       totalPrs: u.doneIssues + uPrs.length,
       mergedPrs: u.doneIssues,
