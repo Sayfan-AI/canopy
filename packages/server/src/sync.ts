@@ -16,8 +16,10 @@ import {
   RawIssue,
   RawPullRequest,
   RawUmbrella,
+  RawWorkspace,
   ReviewPolicy,
   StateStore,
+  WorkspaceAdapter,
 } from '@canopy/core';
 import {
   OutboundWebhookConfig,
@@ -32,6 +34,7 @@ export class PortfolioEngine {
   private readonly store: StateStore;
   private readonly tracker: IssueTrackerAdapter;
   private readonly codeHost: CodeHostAdapter;
+  private readonly workspaceProvider?: WorkspaceAdapter;
   private readonly mode: 'live' | 'demo';
   private readonly policy: ReviewPolicy;
   private readonly listeners = new Set<SnapshotListener>();
@@ -43,11 +46,13 @@ export class PortfolioEngine {
   private umbrellas: RawUmbrella[] = [];
   private issues: RawIssue[] = [];
   private pullRequests: RawPullRequest[] = [];
+  private workspaces: RawWorkspace[] = [];
 
   constructor(opts?: {
     store?: StateStore;
     tracker?: IssueTrackerAdapter;
     codeHost?: CodeHostAdapter;
+    workspaceProvider?: WorkspaceAdapter;
     mode?: 'live' | 'demo';
     policy?: ReviewPolicy;
     outboundWebhooks?: OutboundWebhookConfig[];
@@ -56,6 +61,7 @@ export class PortfolioEngine {
     this.store = opts?.store ?? new InMemoryStateStore();
     this.tracker = opts?.tracker ?? new DemoTrackerAdapter();
     this.codeHost = opts?.codeHost ?? new DemoCodeHostAdapter();
+    this.workspaceProvider = opts?.workspaceProvider;
     this.mode = opts?.mode ?? 'demo';
     this.policy = opts?.policy ?? DEFAULT_REVIEW_POLICY;
     this.webhooks = opts?.webhookDispatcher ?? new OutboundWebhookDispatcher(opts?.outboundWebhooks ?? []);
@@ -117,10 +123,14 @@ export class PortfolioEngine {
       }
     }
     const { umbrellas, issues } = await this.tracker.fetchUmbrellasAndIssues();
-    const pullRequests = await this.codeHost.fetchOpenPullRequests(issues);
+    const [pullRequests, workspaces] = await Promise.all([
+      this.codeHost.fetchOpenPullRequests(issues),
+      this.workspaceProvider ? this.workspaceProvider.fetchWorkspaces() : Promise.resolve([]),
+    ]);
     this.umbrellas = umbrellas;
     this.issues = issues;
     this.pullRequests = pullRequests;
+    this.workspaces = workspaces;
     return this.recomputeAndBroadcast();
   }
 
@@ -189,12 +199,17 @@ export class PortfolioEngine {
       this.store.getChainMeta(),
       this.store.getAttention(),
     ]);
+    const sources = [this.tracker.name, this.codeHost.name];
+    if (this.workspaceProvider && this.workspaces.length > 0) {
+      sources.push(this.workspaceProvider.name);
+    }
     const snapshot = buildPortfolioSnapshot({
       umbrellas: this.umbrellas,
       issues: this.issues,
       pullRequests: this.pullRequests,
+      workspaces: this.workspaces,
       mode: this.mode,
-      sources: [this.tracker.name, this.codeHost.name],
+      sources,
       policy: this.policy,
       chainMeta,
       attention,

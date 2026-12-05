@@ -140,6 +140,26 @@ export interface PullRequestNode extends RawPullRequest {
   stackParentId?: string;
 }
 
+export interface RawWorkspace {
+  id: string;
+  title: string;
+  issueKey: string;
+  cwd?: string;
+  source: string;
+}
+
+export interface WorkspaceLeaf {
+  id: string;
+  title: string;
+  issueKey: string;
+  issueTitle: string;
+  issueUrl?: string;
+  issueState: string;
+  umbrellaKey: string;
+  cwd?: string;
+  source: string;
+}
+
 export interface DependencyChain {
   id: string;
   umbrellaKey: string;
@@ -153,12 +173,14 @@ export interface DependencyChain {
     prId: string;
     depth: number;
   }>;
+  workspaceIds?: string[];
 }
 
 export interface UmbrellaCounts {
   totalPrs: number;
   mergedPrs: number;
   openPrs: number;
+  workspaces: number;
   readyToMerge: number;
   approved: number;
   approvedHuman: number;
@@ -180,6 +202,7 @@ export interface UmbrellaNode extends RawUmbrella {
   chains: DependencyChain[];
   standalonePrIds: string[];
   prs: Record<string, PullRequestNode>;
+  workspaces: WorkspaceLeaf[];
 }
 
 export interface AttentionItem {

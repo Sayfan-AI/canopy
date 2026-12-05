@@ -9,9 +9,11 @@ import {
   RawIssue,
   RawPullRequest,
   RawUmbrella,
+  RawWorkspace,
   ReviewPolicy,
   UmbrellaCounts,
   UmbrellaNode,
+  WorkspaceLeaf,
 } from './types.js';
 
 export const ADHOC_UMBRELLA_KEY = '__adhoc__';
@@ -20,6 +22,7 @@ export interface BuildGraphInput {
   umbrellas: RawUmbrella[];
   issues: RawIssue[];
   pullRequests: RawPullRequest[];
+  workspaces?: RawWorkspace[];
   mode: 'live' | 'demo';
   sources: string[];
   policy?: ReviewPolicy;
@@ -279,10 +282,44 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       }
     }
 
+    // Non-PR workspaces whose Linear/tracker issue belongs to this umbrella
+    const seenWorkspaceIssues = new Set<string>();
+    const uWorkspaces: WorkspaceLeaf[] = [];
+    for (const ws of input.workspaces ?? []) {
+      const issueKey = ws.issueKey.toUpperCase();
+      if (issueKey === u.key || seenWorkspaceIssues.has(issueKey)) continue;
+      if ((prsByIssue.get(issueKey)?.length ?? 0) > 0) continue;
+      const issue = issueByKey.get(issueKey);
+      if (!issue || issue.umbrellaKey !== u.key) continue;
+      seenWorkspaceIssues.add(issueKey);
+      uWorkspaces.push({
+        id: ws.id,
+        title: ws.title,
+        issueKey,
+        issueTitle: issue.title,
+        issueUrl: issue.url,
+        issueState: issue.status,
+        umbrellaKey: u.key,
+        cwd: ws.cwd,
+        source: ws.source,
+      });
+    }
+    uWorkspaces.sort((a, b) => a.issueKey.localeCompare(b.issueKey));
+
+    // Attach workspace leaves to mid-level chains if their issue is a child of that chain's issue
+    for (const chain of chains) {
+      if (!chain.issueKey) continue;
+      const matched = uWorkspaces
+        .filter((ws) => issueByKey.get(ws.issueKey)?.parentIssueKey === chain.issueKey)
+        .map((ws) => ws.id);
+      if (matched.length > 0) chain.workspaceIds = matched;
+    }
+
     const counts: UmbrellaCounts = {
       totalPrs: u.doneIssues + uPrs.length,
       mergedPrs: u.doneIssues,
       openPrs: uPrs.length,
+      workspaces: uWorkspaces.length,
       readyToMerge: uPrs.filter((p) => p.readyToMerge).length,
       approved: uPrs.filter((p) => p.reviewStatus.isApproved).length,
       approvedHuman: uPrs.filter((p) => p.reviewStatus.approvedByHuman).length,
@@ -308,6 +345,7 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       chains,
       standalonePrIds,
       prs: prsRecord,
+      workspaces: uWorkspaces,
     };
   });
 

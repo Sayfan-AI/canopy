@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DEFAULT_REVIEW_POLICY } from '@canopy/core';
+import { CmuxWorkspaceAdapter } from './adapters/cmux.js';
 import { GitHubCodeHostAdapter } from './adapters/github.js';
 import { LinearMcpTrackerAdapter } from './adapters/linear-mcp.js';
 import { LinearTrackerAdapter } from './adapters/linear.js';
@@ -59,6 +60,7 @@ if (wantsLive && config.github?.repos?.length) {
     mode: 'live',
     tracker,
     codeHost,
+    workspaceProvider: new CmuxWorkspaceAdapter(),
     policy: { ...DEFAULT_REVIEW_POLICY, ...(config.policy ?? {}) },
     outboundWebhooks: config.outboundWebhooks,
   });

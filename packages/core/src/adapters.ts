@@ -1,4 +1,12 @@
-import { AttentionItem, ChainMetadata, PortfolioSnapshot, RawIssue, RawPullRequest, RawUmbrella } from './types.js';
+import {
+  AttentionItem,
+  ChainMetadata,
+  PortfolioSnapshot,
+  RawIssue,
+  RawPullRequest,
+  RawUmbrella,
+  RawWorkspace,
+} from './types.js';
 
 export interface IssueTrackerAdapter {
   readonly name: string;
@@ -11,6 +19,11 @@ export interface IssueTrackerAdapter {
 export interface CodeHostAdapter {
   readonly name: string;
   fetchOpenPullRequests(issues: RawIssue[]): Promise<RawPullRequest[]>;
+}
+
+export interface WorkspaceAdapter {
+  readonly name: string;
+  fetchWorkspaces(): Promise<RawWorkspace[]>;
 }
 
 /**

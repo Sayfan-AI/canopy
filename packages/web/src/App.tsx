@@ -5,6 +5,7 @@ import type {
   PortfolioSnapshot,
   PullRequestNode,
   UmbrellaNode,
+  WorkspaceLeaf,
 } from '@canopy/core';
 
 type ReviewFilterId =
@@ -69,7 +70,8 @@ type Selection =
   | { kind: 'attention' }
   | { kind: 'umbrella'; umbrellaKey: string }
   | { kind: 'chain'; umbrellaKey: string; chainId: string }
-  | { kind: 'pr'; umbrellaKey: string; prId: string };
+  | { kind: 'pr'; umbrellaKey: string; prId: string }
+  | { kind: 'workspace'; umbrellaKey: string; workspaceId: string };
 
 interface DragPayload {
   groupKey: string;
@@ -475,6 +477,13 @@ export function App() {
       if (parentChain) {
         setExpandedChains((prev) => ({ ...prev, [parentChain.id]: true }));
       }
+    } else if (next.kind === 'workspace') {
+      setExpandedUmbrellas((prev) => ({ ...prev, [next.umbrellaKey]: true }));
+      const umb = snapshot?.umbrellas.find((u) => u.key === next.umbrellaKey);
+      const parentChain = umb?.chains.find((c) => c.workspaceIds?.includes(next.workspaceId));
+      if (parentChain) {
+        setExpandedChains((prev) => ({ ...prev, [parentChain.id]: true }));
+      }
     }
   }
 
@@ -497,6 +506,11 @@ export function App() {
 
   const selectedPr: PullRequestNode | undefined =
     selection.kind === 'pr' && selectedUmbrella ? selectedUmbrella.prs[selection.prId] : undefined;
+
+  const selectedWorkspace: WorkspaceLeaf | undefined =
+    selection.kind === 'workspace' && selectedUmbrella
+      ? (selectedUmbrella.workspaces ?? []).find((w) => w.id === selection.workspaceId)
+      : undefined;
 
   function matchesScopedFilter(pr: PullRequestNode, umbrellaKey: string, chainId?: string): boolean {
     if (activeFilters.size === 0) return true;
@@ -878,6 +892,52 @@ export function App() {
                                   </div>
                                 );
                               })}
+
+                            {isChainExp &&
+                              activeFilters.size === 0 &&
+                              (chain.workspaceIds ?? [])
+                                .map((wsId) => (u.workspaces ?? []).find((w) => w.id === wsId))
+                                .filter((ws): ws is WorkspaceLeaf => Boolean(ws))
+                                .map((ws) => {
+                                  const isWsSel = selection?.kind === 'workspace' && selection.workspaceId === ws.id;
+                                  const wsStarKey = `w:${ws.id}`;
+                                  return (
+                                    <div key={ws.id} className={`tree-row pr-row workspace-row ${isWsSel ? 'selected' : ''}`}>
+                                      <button
+                                        type="button"
+                                        className="tree-select-btn"
+                                        onClick={() => selectItem({ kind: 'workspace', umbrellaKey: u.key, workspaceId: ws.id })}
+                                      >
+                                        <span className="dot dot-workspace" title="Workspace without a PR yet" />
+                                        <span className="tree-label" title={ws.issueTitle}>{ws.issueTitle}</span>
+                                      </button>
+                                      {ws.issueUrl ? (
+                                        <a
+                                          className="tree-issue-link mono"
+                                          href={ws.issueUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title={`Open ${ws.issueKey}`}
+                                        >
+                                          {ws.issueKey}
+                                        </a>
+                                      ) : (
+                                        <span className="tree-issue-link mono">{ws.issueKey}</span>
+                                      )}
+                                      <span className="badge badge-no-pr" title="Workspace with no PR opened yet">
+                                        No PR
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className={`star-btn ${starred.has(wsStarKey) ? 'starred' : ''}`}
+                                        onClick={(e) => toggleStar(wsStarKey, e)}
+                                        aria-label={`Star ${ws.issueKey}`}
+                                      >
+                                        {starred.has(wsStarKey) ? '★' : '☆'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
                           </div>
                         );
                       })}
@@ -938,6 +998,51 @@ export function App() {
                             </div>
                           );
                         })}
+
+                      {activeFilters.size === 0 &&
+                        (u.workspaces ?? [])
+                          .filter((ws) => !u.chains.some((c) => c.workspaceIds?.includes(ws.id)))
+                          .filter((ws) => !starredOnly || starred.has(`u:${u.key}`) || starred.has(`w:${ws.id}`))
+                          .map((ws) => {
+                            const isWsSel = selection?.kind === 'workspace' && selection.workspaceId === ws.id;
+                            const wsStarKey = `w:${ws.id}`;
+                            return (
+                              <div key={ws.id} className={`tree-row pr-row workspace-row ${isWsSel ? 'selected' : ''}`}>
+                                <button
+                                  type="button"
+                                  className="tree-select-btn"
+                                  onClick={() => selectItem({ kind: 'workspace', umbrellaKey: u.key, workspaceId: ws.id })}
+                                >
+                                  <span className="dot dot-workspace" title="Workspace without a PR yet" />
+                                  <span className="tree-label" title={ws.issueTitle}>{ws.issueTitle}</span>
+                                </button>
+                                {ws.issueUrl ? (
+                                  <a
+                                    className="tree-issue-link mono"
+                                    href={ws.issueUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Open ${ws.issueKey}`}
+                                  >
+                                    {ws.issueKey}
+                                  </a>
+                                ) : (
+                                  <span className="tree-issue-link mono">{ws.issueKey}</span>
+                                )}
+                                <span className="badge badge-no-pr" title="Workspace with no PR opened yet">
+                                  No PR
+                                </span>
+                                <button
+                                  type="button"
+                                  className={`star-btn ${starred.has(wsStarKey) ? 'starred' : ''}`}
+                                  onClick={(e) => toggleStar(wsStarKey, e)}
+                                  aria-label={`Star ${ws.issueKey}`}
+                                >
+                                  {starred.has(wsStarKey) ? '★' : '☆'}
+                                </button>
+                              </div>
+                            );
+                          })}
                     </div>
                   )}
                 </div>
@@ -1006,6 +1111,9 @@ export function App() {
               onGoHome={() => selectItem({ kind: 'home' })}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
               onSelectChain={(chainId) => selectItem({ kind: 'chain', umbrellaKey: selectedUmbrella.key, chainId })}
+              onSelectWorkspace={(workspaceId) =>
+                selectItem({ kind: 'workspace', umbrellaKey: selectedUmbrella.key, workspaceId })
+              }
             />
           )}
 
@@ -1032,6 +1140,15 @@ export function App() {
               onGoUmbrella={() => selectItem({ kind: 'umbrella', umbrellaKey: selectedUmbrella.key })}
               onGoChain={(chainId) => selectItem({ kind: 'chain', umbrellaKey: selectedUmbrella.key, chainId })}
               onSelectPr={(prId) => selectItem({ kind: 'pr', umbrellaKey: selectedUmbrella.key, prId })}
+            />
+          )}
+
+          {snapshot && selectedUmbrella && selectedWorkspace && selection.kind === 'workspace' && (
+            <WorkspaceDetail
+              umbrella={selectedUmbrella}
+              workspace={selectedWorkspace}
+              onGoHome={() => selectItem({ kind: 'home' })}
+              onGoUmbrella={() => selectItem({ kind: 'umbrella', umbrellaKey: selectedUmbrella.key })}
             />
           )}
         </main>
@@ -1311,6 +1428,7 @@ function UmbrellaDetail({
   onGoHome,
   onSelectPr,
   onSelectChain,
+  onSelectWorkspace,
 }: {
   umbrella: UmbrellaNode;
   activeFilters: Set<FilterId>;
@@ -1319,6 +1437,7 @@ function UmbrellaDetail({
   onGoHome: () => void;
   onSelectPr: (id: string) => void;
   onSelectChain: (id: string) => void;
+  onSelectWorkspace: (id: string) => void;
 }) {
   const pct = umbrella.counts.totalPrs
     ? Math.round((umbrella.counts.mergedPrs / umbrella.counts.totalPrs) * 100)
@@ -1517,7 +1636,35 @@ function UmbrellaDetail({
             </div>
           )}
 
-          {openPrs.length === 0 && (
+          {(umbrella.workspaces ?? []).length > 0 && activeFilters.size === 0 && (
+            <div className="card">
+              <div className="card-title">
+                <span>Workspaces without PRs</span>
+                <span className="badge badge-no-pr num">{umbrella.workspaces.length}</span>
+              </div>
+              <div className="chain-steps">
+                {umbrella.workspaces.map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    className="pr-card workspace-card"
+                    onClick={() => onSelectWorkspace(ws.id)}
+                  >
+                    <div className="pr-card-top">
+                      <span className="dot dot-workspace" />
+                      <span className="mono">{ws.issueKey}</span>
+                      <span className="badge badge-no-pr">No PR yet</span>
+                      <span className="badge badge-neutral">{ws.issueState}</span>
+                      <span className="badge badge-neutral mono">{ws.source}</span>
+                    </div>
+                    <div className="pr-card-title">{ws.issueTitle}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {openPrs.length === 0 && (umbrella.workspaces ?? []).length === 0 && (
             <div className="card">
               <div className="empty-state">No open PRs match the active filters.</div>
             </div>
@@ -1835,3 +1982,77 @@ function PrDetail({
     </div>
   );
 }
+
+function WorkspaceDetail({
+  umbrella,
+  workspace,
+  onGoHome,
+  onGoUmbrella,
+}: {
+  umbrella: UmbrellaNode;
+  workspace: WorkspaceLeaf;
+  onGoHome: () => void;
+  onGoUmbrella: () => void;
+}) {
+  return (
+    <div>
+      <section className="detail-header">
+        <div className="breadcrumbs">
+          <button type="button" className="breadcrumb-link" onClick={onGoHome}>
+            All umbrellas
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <button type="button" className="breadcrumb-link" onClick={onGoUmbrella}>
+            {umbrella.shortName}
+          </button>
+          <span className="breadcrumb-sep">/</span>
+          <span className="mono">{workspace.issueKey}</span>
+        </div>
+        <div className="detail-title-row">
+          <h2 className="detail-title">{workspace.issueTitle}</h2>
+          <span className="badge badge-no-pr">No PR yet</span>
+          <span className="badge badge-neutral">{workspace.issueState}</span>
+          {workspace.issueUrl ? (
+            <a
+              className="badge badge-neutral mono"
+              href={workspace.issueUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {workspace.issueKey} ↗
+            </a>
+          ) : (
+            <span className="badge badge-neutral mono">{workspace.issueKey}</span>
+          )}
+        </div>
+        <p className="detail-subtitle">
+          Active local workspace linked to {workspace.issueKey} under {umbrella.key}. No pull request has been opened for this issue yet.
+        </p>
+      </section>
+
+      <div className="card">
+        <div className="card-title">
+          <span>Workspace details</span>
+          <span className="badge badge-neutral mono">{workspace.source}</span>
+        </div>
+        <div className="pr-card-meta" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+          <span>
+            Workspace: <strong className="mono">{workspace.title}</strong>
+          </span>
+          <span>
+            Reference: <strong className="mono">{workspace.id}</strong>
+          </span>
+          {workspace.cwd && (
+            <span>
+              Directory: <strong className="mono">{workspace.cwd}</strong>
+            </span>
+          )}
+          <span>
+            Tracker status: <strong>{workspace.issueState}</strong>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+

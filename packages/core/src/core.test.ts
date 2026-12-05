@@ -127,4 +127,40 @@ describe('buildPortfolioSnapshot', () => {
     expect(conv.converging).toBe(false);
     expect(conv.reasons.length).toBe(2);
   });
+
+  it('includes non-PR workspaces whose issues belong to an umbrella and excludes PR-backed or anchor workspaces', async () => {
+    const tracker = new DemoTrackerAdapter();
+    const codeHost = new DemoCodeHostAdapter();
+    const { umbrellas, issues } = await tracker.fetchUmbrellasAndIssues();
+    const pullRequests = await codeHost.fetchOpenPullRequests(issues);
+
+    const extraIssue = {
+      key: 'FTL-199',
+      title: 'Draft containment shield telemetry',
+      url: 'https://linear.app/starworks/issue/FTL-199',
+      status: 'In Progress',
+      completed: false,
+      umbrellaKey: 'FTL-100',
+      blocksKeys: [],
+      blockedByKeys: [],
+    };
+    const snap = buildPortfolioSnapshot({
+      umbrellas,
+      issues: [...issues, extraIssue],
+      pullRequests,
+      workspaces: [
+        { id: 'ws:anchor', title: 'wt-ftl-100-umbrella', issueKey: 'FTL-100', source: 'cmux' },
+        { id: 'ws:has-pr', title: 'ftl-101-existing-pr', issueKey: 'FTL-101', source: 'cmux' },
+        { id: 'ws:no-pr', title: 'ftl-199-telemetry', issueKey: 'FTL-199', cwd: '/work/ftl-199', source: 'cmux' },
+        { id: 'ws:unknown', title: 'misc-999-unrelated', issueKey: 'MISC-999', source: 'cmux' },
+      ],
+      mode: 'demo',
+      sources: ['demo', 'cmux'],
+    });
+
+    const ftl = snap.umbrellas.find((u) => u.key === 'FTL-100')!;
+    expect(ftl.counts.workspaces).toBe(1);
+    expect(ftl.workspaces.map((w) => w.issueKey)).toEqual(['FTL-199']);
+    expect(ftl.workspaces[0].issueTitle).toBe('Draft containment shield telemetry');
+  });
 });

@@ -842,4 +842,34 @@ a:hover {
   .live-status-text {
     display: none;
   }
+
+  .sidebar-resizer {
+    display: none;
+  }
 }
+
+.dot-workspace {
+  background: transparent;
+  border: 1.5px dashed var(--text-muted);
+  box-sizing: border-box;
+}
+
+.badge-no-pr {
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  color: var(--text-secondary);
+  border: 1px dashed color-mix(in srgb, var(--text-muted) 45%, transparent);
+  font-size: 10px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+.workspace-row .tree-label {
+  color: var(--text-secondary);
+}
+
+.workspace-card {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
