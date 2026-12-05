@@ -30,6 +30,72 @@ export function createApp(engine: PortfolioEngine, opts?: { githubWebhookSecret?
     return c.json(snap);
   });
 
+  // Chain annotation API (for agents or users to attach semantic title/description to auto-inferred chains)
+  app.get('/api/chains/meta', async (c) => {
+    return c.json(await engine.getChainMeta());
+  });
+
+  app.put('/api/chains/:id/meta', async (c) => {
+    const chainKey = decodeURIComponent(c.req.param('id'));
+    const body = (await c.req.json().catch(() => ({}))) as {
+      title?: string;
+      description?: string;
+      issueKey?: string;
+      issueUrl?: string;
+    };
+    const snap = await engine.setChainMeta(chainKey, {
+      title: body.title?.trim() || undefined,
+      description: body.description?.trim() || undefined,
+      issueKey: body.issueKey?.trim() || undefined,
+      issueUrl: body.issueUrl?.trim() || undefined,
+    });
+    return c.json({ ok: true, chainKey, generatedAt: snap.generatedAt });
+  });
+
+  app.delete('/api/chains/:id/meta', async (c) => {
+    const chainKey = decodeURIComponent(c.req.param('id'));
+    const snap = await engine.setChainMeta(chainKey, null);
+    return c.json({ ok: true, chainKey, generatedAt: snap.generatedAt });
+  });
+
+  // Agent attention API (e.g. cmux / Claude / Codex sessions waiting on human input)
+  app.get('/api/attention', async (c) => {
+    return c.json(await engine.getAttention());
+  });
+
+  app.post('/api/attention', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      id?: string;
+      source?: string;
+      session?: string;
+      summary?: string;
+      umbrellaKey?: string;
+      prId?: string;
+      url?: string;
+      since?: string;
+    };
+    if (!body.id || !body.summary) {
+      return c.json({ error: 'Fields "id" and "summary" are required' }, 400);
+    }
+    const snap = await engine.upsertAttention({
+      id: body.id,
+      source: body.source ?? 'agent',
+      session: body.session ?? body.id,
+      summary: body.summary,
+      umbrellaKey: body.umbrellaKey,
+      prId: body.prId,
+      url: body.url,
+      since: body.since ?? new Date().toISOString(),
+    });
+    return c.json({ ok: true, count: snap.attention.length });
+  });
+
+  app.delete('/api/attention/:id', async (c) => {
+    const id = decodeURIComponent(c.req.param('id'));
+    const snap = await engine.removeAttention(id);
+    return c.json({ ok: true, count: snap.attention.length });
+  });
+
   app.get('/api/events', (c) => {
     return streamSSE(c, async (stream) => {
       const initial = await engine.getSnapshot();

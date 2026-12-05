@@ -6,14 +6,11 @@ Canopy does not store history and does not mutate your repos or issue tracker. I
 
 ## Key Concepts
 
-- **Umbrella -> Chain -> PR hierarchy**: Drill down from top-level tracking epics into ordered dependency chains (built deterministically from issue-tracker `blocks`/`blockedBy` relations and stacked GitHub base branches) and individual PRs.
-- **Explicit review precedence**: Any `CHANGES_REQUESTED` overrides approval.
-  - **Blocked by human**, **Blocked by bot**, and combined **Blocked** (human or bot).
-  - **Approved (human)**, **Approved (bot)**, and combined **Approved** (only when not blocked).
-  - **Waiting review** and **Draft**.
-- **Convergence signals**: Deterministic flags for PRs that are not converging (high review-round count, oversized diff, merge conflicts, stale updates, or post-human-approval bot churn).
-- **Noise reduction**: Merged PRs are demoted to a compact progress bar per umbrella; inactive/parked umbrellas can be hidden with one toggle.
-- **Pluggable adapters**: Clean `IssueTrackerAdapter` (`Linear`, `GitHub Issues`, `None`, `Demo`) and `CodeHostAdapter` (`GitHub`, `Demo`) interfaces.
+- **Hybrid Umbrella -> Chain -> PR hierarchy**: Supports both 3-level issue hierarchies (Umbrella -> Chain issue -> PR sub-issues) and flat 2-level umbrellas where chains are inferred deterministically from `blocks`/`blockedBy` relations and stacked GitHub base branches. Open PRs without an umbrella group under a synthetic **Ad-hoc PRs** umbrella.
+- **Orthogonal filter axes**: Review (`Ready to merge`, `Changes requested`, `Approved`, `Waiting for review`, `Draft`), Dependencies (`Blocking downstream PRs (B)`, `Blocked by upstream PR`), and Health (`Not converging (NC)`, `CI failing (F)`). Any `CHANGES_REQUESTED` overrides approval.
+- **Collapsed marker roll-up**: Collapsed chains and umbrellas display the union of `B`, `F`, and `NC` markers from their members.
+- **Workspace ergonomics**: Light/dark themes, starring (`★`) for umbrellas/chains/PRs with a `Starred` toggle, and drag-and-drop reordering persisted in `localStorage`.
+- **Pluggable adapters**: Clean `IssueTrackerAdapter` (`Linear`, `Demo`) and `CodeHostAdapter` (`GitHub`, `Demo`) interfaces.
 
 ## Quick Start (Demo Mode)
 
@@ -22,16 +19,32 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` (API and webhooks listen on `http://localhost:8787`). Without tokens configured, Canopy boots with a realistic multi-umbrella demo graph so you can explore chains, filters, and SSE refresh immediately.
+Open `http://localhost:5173` (API and webhooks listen on `http://localhost:8787`). Without a config file, Canopy boots in `demo` mode automatically.
 
-## Live Configuration
+## Live Configuration (`~/.config/canopy/config.json`)
 
-Copy `canopy.config.example.json` to `canopy.config.local.json`, set `GITHUB_TOKEN` (and `LINEAR_API_KEY` if using the Linear adapter), and point your GitHub/Linear webhooks at:
+Copy `canopy.config.example.json` to `~/.config/canopy/config.json` (or pass `--config <path>` / `CANOPY_CONFIG=<path>`):
+
+```bash
+mkdir -p ~/.config/canopy
+cp canopy.config.example.json ~/.config/canopy/config.json
+```
+
+Credential resolution:
+- GitHub: reads `GITHUB_TOKEN` or `GH_TOKEN`, or falls back automatically to `gh auth token --user <github.user>`.
+- Linear: reads `LINEAR_API_KEY` from the environment or `~/.config/canopy/.env`.
+
+Webhook endpoints (optional `GITHUB_WEBHOOK_SECRET` and `LINEAR_WEBHOOK_SECRET` for HMAC verification):
 
 - `POST /api/webhooks/github` (`pull_request`, `pull_request_review`, `check_suite`)
 - `POST /api/webhooks/linear` (`Issue`, `IssueRelation`)
 
-Optional `GITHUB_WEBHOOK_SECRET` and `LINEAR_WEBHOOK_SECRET` enable HMAC signature verification.
+## Agent APIs
+
+- `PUT /api/chains/:id/meta` (`{ title?, description? }`): let supervisor agents attach human-readable titles and short descriptions to chains.
+- `DELETE /api/chains/:id/meta`: remove a chain annotation.
+- `POST /api/attention` (`{ id, source, session, summary, umbrellaKey?, prId? }`): report an agent session (such as a `cmux` workspace) waiting on human input. Surfaces in the topbar `Waiting on you (N)` pill and dedicated view.
+- `DELETE /api/attention/:id`: dismiss a resolved attention item.
 
 ## Scripts
 

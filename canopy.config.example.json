@@ -1,15 +1,19 @@
 {
-  "issueTracker": {
-    "type": "linear",
-    "umbrellaIds": ["ENG-100", "ENG-200"]
+  "mode": "live",
+  "github": {
+    "user": "your-gh-cli-username",
+    "author": "your-github-login",
+    "repos": [
+      { "repo": "starworks/warp-drive", "label": "Warp" },
+      { "repo": "starworks/asteroid-miner", "label": "Miner" }
+    ]
   },
-  "codeHost": {
-    "type": "github",
-    "repos": ["acme/platform", "acme/platform-infra"],
-    "author": "octocat"
+  "linear": {
+    "team": "Propulsion",
+    "project": "Interstellar Transit"
   },
-  "reviewPolicy": {
-    "botLogins": ["coderabbitai", "coderabbitai[bot]", "greptile-apps", "github-actions[bot]"],
+  "policy": {
+    "botLogins": ["coderabbitai", "coderabbitai[bot]", "dependabot[bot]"],
     "maxReviewRounds": 4,
     "maxLoc": 2500,
     "staleHours": 24

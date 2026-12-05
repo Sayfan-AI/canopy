@@ -73,7 +73,12 @@ describe('buildPortfolioSnapshot', () => {
       sources: [tracker.name, codeHost.name],
     });
 
-    expect(snap.umbrellas).toHaveLength(4);
+    expect(snap.umbrellas).toHaveLength(5);
+    const adhoc = snap.umbrellas.find((u) => u.isSynthetic)!;
+    expect(adhoc.shortName).toBe('Ad-hoc PRs');
+    expect(adhoc.counts.openPrs).toBe(2);
+    expect(adhoc.prs['starworks/station-galley#42'].readyToMerge).toBe(true);
+
     const ftl100 = snap.umbrellas.find((u) => u.key === 'FTL-100')!;
     expect(ftl100.chains).toHaveLength(2);
     expect(ftl100.chains[0].nodes.map((n) => n.prId)).toEqual([
@@ -83,13 +88,17 @@ describe('buildPortfolioSnapshot', () => {
     ]);
     expect(ftl100.prs['starworks/warp-drive#1401'].isBlockingDownstream).toBe(true);
     expect(ftl100.prs['starworks/warp-drive#1401'].isBlockedByPr).toBe(false);
+    expect(ftl100.prs['starworks/warp-drive#1401'].readyToMerge).toBe(true);
     expect(ftl100.prs['starworks/warp-drive#1408'].isBlockedByPr).toBe(true);
+    expect(ftl100.prs['starworks/warp-drive#1408'].readyToMerge).toBe(false);
 
     const dys300 = snap.umbrellas.find((u) => u.key === 'DYS-300')!;
     const pr1388 = dys300.prs['starworks/dyson-grid#1388'];
     expect(pr1388.reviewStatus.primary).toBe('changes_requested_bot');
     expect(pr1388.convergence.converging).toBe(false);
     expect(pr1388.convergence.reasons.length).toBeGreaterThanOrEqual(2);
+    // DYS-302 has 2 unresolved threads so not readyToMerge even though human-approved
+    expect(dys300.prs['starworks/helios-ops#598'].readyToMerge).toBe(false);
   });
 
   it('flags non-converging PRs when exceeding LOC or review round thresholds', () => {

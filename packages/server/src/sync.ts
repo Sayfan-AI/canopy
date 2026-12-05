@@ -1,9 +1,13 @@
 import {
+  AttentionItem,
   buildPortfolioSnapshot,
+  ChainMetadata,
   CodeHostAdapter,
   DEFAULT_REVIEW_POLICY,
   DemoCodeHostAdapter,
   DemoTrackerAdapter,
+  getDemoAttentionItems,
+  getDemoChainMeta,
   InMemoryStateStore,
   IssueTrackerAdapter,
   PortfolioSnapshot,
@@ -61,11 +65,48 @@ export class PortfolioEngine {
   }
 
   async fullSync(): Promise<PortfolioSnapshot> {
+    if (this.mode === 'demo') {
+      const existingMeta = await this.store.getChainMeta();
+      if (Object.keys(existingMeta).length === 0) {
+        for (const [key, meta] of Object.entries(getDemoChainMeta())) {
+          await this.store.setChainMeta(key, meta);
+        }
+      }
+      const existingAttention = await this.store.getAttention();
+      if (existingAttention.length === 0) {
+        for (const item of getDemoAttentionItems()) {
+          await this.store.upsertAttention(item);
+        }
+      }
+    }
     const { umbrellas, issues } = await this.tracker.fetchUmbrellasAndIssues();
     const pullRequests = await this.codeHost.fetchOpenPullRequests(issues);
     this.umbrellas = umbrellas;
     this.issues = issues;
     this.pullRequests = pullRequests;
+    return this.recomputeAndBroadcast();
+  }
+
+  async getChainMeta(): Promise<Record<string, ChainMetadata>> {
+    return this.store.getChainMeta();
+  }
+
+  async setChainMeta(chainKey: string, meta: ChainMetadata | null): Promise<PortfolioSnapshot> {
+    await this.store.setChainMeta(chainKey, meta);
+    return this.recomputeAndBroadcast();
+  }
+
+  async getAttention(): Promise<AttentionItem[]> {
+    return this.store.getAttention();
+  }
+
+  async upsertAttention(item: AttentionItem): Promise<PortfolioSnapshot> {
+    await this.store.upsertAttention(item);
+    return this.recomputeAndBroadcast();
+  }
+
+  async removeAttention(id: string): Promise<PortfolioSnapshot> {
+    await this.store.removeAttention(id);
     return this.recomputeAndBroadcast();
   }
 
@@ -106,6 +147,10 @@ export class PortfolioEngine {
   }
 
   private async recomputeAndBroadcast(): Promise<PortfolioSnapshot> {
+    const [chainMeta, attention] = await Promise.all([
+      this.store.getChainMeta(),
+      this.store.getAttention(),
+    ]);
     const snapshot = buildPortfolioSnapshot({
       umbrellas: this.umbrellas,
       issues: this.issues,
@@ -113,6 +158,8 @@ export class PortfolioEngine {
       mode: this.mode,
       sources: [this.tracker.name, this.codeHost.name],
       policy: this.policy,
+      chainMeta,
+      attention,
     });
     await this.store.setSnapshot(snapshot);
     for (const listener of this.listeners) {

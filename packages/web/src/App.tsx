@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { DependencyChain, PortfolioSnapshot, PullRequestNode, UmbrellaNode } from '@canopy/core';
+import type {
+  AttentionItem,
+  DependencyChain,
+  PortfolioSnapshot,
+  PullRequestNode,
+  UmbrellaNode,
+} from '@canopy/core';
 
 type ReviewFilterId =
+  | 'ready_to_merge'
   | 'changes_requested'
   | 'changes_requested_human'
   | 'changes_requested_bot'
@@ -28,6 +35,7 @@ const FILTER_GROUPS: Array<{
     id: 'review',
     title: 'Review',
     options: [
+      { id: 'ready_to_merge', label: 'Ready to merge' },
       { id: 'changes_requested', label: 'Changes requested (any)' },
       { id: 'changes_requested_human', label: 'Changes requested (human)' },
       { id: 'changes_requested_bot', label: 'Changes requested (bot)' },
@@ -42,7 +50,7 @@ const FILTER_GROUPS: Array<{
     id: 'dependencies',
     title: 'Dependencies',
     options: [
-      { id: 'blocking_downstream', label: 'Blocking downstream PRs' },
+      { id: 'blocking_downstream', label: 'Blocking downstream PRs (B)' },
       { id: 'blocked_by_pr', label: 'Blocked by upstream PR' },
     ],
   },
@@ -57,9 +65,47 @@ const FILTER_GROUPS: Array<{
 ];
 
 type Selection =
+  | { kind: 'attention' }
   | { kind: 'umbrella'; umbrellaKey: string }
   | { kind: 'chain'; umbrellaKey: string; chainId: string }
   | { kind: 'pr'; umbrellaKey: string; prId: string };
+
+interface DragPayload {
+  groupKey: string;
+  itemId: string;
+}
+
+const STARRED_STORAGE_KEY = 'canopy:starred:v1';
+const ORDER_STORAGE_KEY = 'canopy:order:v1';
+
+function loadJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function applyCustomOrder<T>(items: T[], getId: (item: T) => string, orderIds?: string[]): T[] {
+  if (!orderIds?.length) return items;
+  const rank = new Map(orderIds.map((id, idx) => [id, idx]));
+  return items.slice().sort((a, b) => {
+    const ra = rank.get(getId(a));
+    const rb = rank.get(getId(b));
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return 0;
+  });
+}
+
+function formatHours(hours: number): string {
+  if (hours < 1) return '<1h';
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -84,6 +130,8 @@ function Chevron({ open }: { open: boolean }) {
 
 function matchesSingleFilter(pr: PullRequestNode, filter: FilterId): boolean {
   switch (filter) {
+    case 'ready_to_merge':
+      return pr.readyToMerge;
     case 'changes_requested':
       return pr.reviewStatus.hasChangesRequested;
     case 'changes_requested_human':
@@ -194,8 +242,17 @@ export function App() {
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [hideInactive, setHideInactive] = useState(true);
+  const [starredOnly, setStarredOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeFilters, setActiveFilters] = useState<Set<FilterId>>(() => new Set());
+  const [starred, setStarred] = useState<Set<string>>(
+    () => new Set(loadJsonStorage<string[]>(STARRED_STORAGE_KEY, [])),
+  );
+  const [customOrder, setCustomOrder] = useState<Record<string, string[]>>(() =>
+    loadJsonStorage<Record<string, string[]>>(ORDER_STORAGE_KEY, {}),
+  );
+  const [dragState, setDragState] = useState<DragPayload | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [expandedUmbrellas, setExpandedUmbrellas] = useState<Record<string, boolean>>({});
   const [expandedChains, setExpandedChains] = useState<Record<string, boolean>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -207,6 +264,22 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(Array.from(starred)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [starred]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify(customOrder));
+    } catch {
+      // ignore storage errors
+    }
+  }, [customOrder]);
+
+  useEffect(() => {
     let active = true;
     fetch('/api/snapshot')
       .then((r) => r.json())
@@ -216,7 +289,7 @@ export function App() {
         const initUmb: Record<string, boolean> = {};
         const initChain: Record<string, boolean> = {};
         for (const u of data.umbrellas) {
-          initUmb[u.key] = u.status === 'active';
+          initUmb[u.key] = u.status === 'active' && !u.isSynthetic;
           for (const c of u.chains) initChain[c.id] = true;
         }
         setExpandedUmbrellas(initUmb);
@@ -246,13 +319,62 @@ export function App() {
     };
   }, []);
 
+  function toggleStar(starKey: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    setStarred((prev) => {
+      const next = new Set(prev);
+      if (next.has(starKey)) next.delete(starKey);
+      else next.add(starKey);
+      return next;
+    });
+  }
+
+  function handleDrop(groupKey: string, targetId: string, currentIds: string[]) {
+    setDragOverKey(null);
+    if (!dragState || dragState.groupKey !== groupKey || dragState.itemId === targetId) {
+      setDragState(null);
+      return;
+    }
+    const list = currentIds.filter((id) => id !== dragState.itemId);
+    const targetIdx = list.indexOf(targetId);
+    if (targetIdx < 0) {
+      setDragState(null);
+      return;
+    }
+    list.splice(targetIdx, 0, dragState.itemId);
+    setCustomOrder((prev) => ({ ...prev, [groupKey]: list }));
+    setDragState(null);
+  }
+
+  function isUmbrellaStarVisible(u: UmbrellaNode): boolean {
+    if (!starredOnly) return true;
+    if (starred.has(`u:${u.key}`)) return true;
+    if (u.chains.some((c) => starred.has(`c:${c.id}`))) return true;
+    return Object.keys(u.prs).some((prId) => starred.has(`p:${prId}`));
+  }
+
+  function isChainStarVisible(u: UmbrellaNode, c: DependencyChain): boolean {
+    if (!starredOnly) return true;
+    if (starred.has(`u:${u.key}`) || starred.has(`c:${c.id}`)) return true;
+    return c.nodes.some((n) => starred.has(`p:${n.prId}`));
+  }
+
+  function isPrStarVisible(u: UmbrellaNode, prId: string, chainId?: string): boolean {
+    if (!starredOnly) return true;
+    if (starred.has(`u:${u.key}`) || starred.has(`p:${prId}`)) return true;
+    if (chainId && starred.has(`c:${chainId}`)) return true;
+    return false;
+  }
+
   const visibleUmbrellas = useMemo(() => {
     if (!snapshot) return [];
-    return snapshot.umbrellas.filter((u) => {
+    const filtered = snapshot.umbrellas.filter((u) => {
       if (hideInactive && (u.status !== 'active' || u.counts.openPrs === 0)) return false;
+      if (!isUmbrellaStarVisible(u)) return false;
       return true;
     });
-  }, [snapshot, hideInactive]);
+    return applyCustomOrder(filtered, (u) => u.key, customOrder['umbrellas']);
+  }, [snapshot, hideInactive, starredOnly, starred, customOrder]);
 
   function toggleFilter(id: FilterId) {
     setActiveFilters((prev) => {
@@ -268,6 +390,10 @@ export function App() {
     if (res.ok) setSnapshot(await res.json());
   }
 
+  async function handleDismissAttention(id: string) {
+    await fetch(`/api/attention/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
   function selectItem(next: Selection) {
     setSelection(next);
     setActiveTab(next.kind === 'umbrella' ? 'overview' : 'primary');
@@ -275,7 +401,7 @@ export function App() {
   }
 
   const selectedUmbrella: UmbrellaNode | undefined = useMemo(() => {
-    if (!snapshot || !selection) return visibleUmbrellas[0];
+    if (!snapshot || !selection || selection.kind === 'attention') return visibleUmbrellas[0];
     return snapshot.umbrellas.find((u) => u.key === selection.umbrellaKey) ?? visibleUmbrellas[0];
   }, [snapshot, selection, visibleUmbrellas]);
 
@@ -286,6 +412,8 @@ export function App() {
 
   const selectedPr: PullRequestNode | undefined =
     selection?.kind === 'pr' && selectedUmbrella ? selectedUmbrella.prs[selection.prId] : undefined;
+
+  const attentionItems = snapshot?.attention ?? [];
 
   return (
     <div className="canopy-app">
@@ -306,6 +434,15 @@ export function App() {
           {snapshot && <span className="mode-pill">{snapshot.mode}</span>}
         </div>
         <div className="topbar-right">
+          {attentionItems.length > 0 && (
+            <button
+              type="button"
+              className={`btn attention-btn ${selection?.kind === 'attention' ? 'active' : ''}`}
+              onClick={() => selectItem({ kind: 'attention' })}
+            >
+              Waiting on you ({attentionItems.length})
+            </button>
+          )}
           <span className="live-status" title={snapshot ? `Updated ${snapshot.generatedAt}` : ''}>
             <span className={`live-dot ${sseConnected ? '' : 'disconnected'}`} />
             <span className="live-status-text">{sseConnected ? 'Live · SSE' : 'Connecting'}</span>
@@ -328,15 +465,25 @@ export function App() {
         <aside className={`sidebar ${mobileSidebarOpen ? 'mobile-open' : ''}`}>
           <div className="sidebar-controls">
             <div className="control-row">
-              <button
-                type="button"
-                className={`btn filter-drawer-btn ${filtersOpen || activeFilters.size > 0 ? 'active' : ''}`}
-                onClick={() => setFiltersOpen((v) => !v)}
-                aria-expanded={filtersOpen}
-              >
-                <Chevron open={filtersOpen} />
-                <span>Filters{activeFilters.size > 0 ? ` (${activeFilters.size})` : ''}</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn filter-drawer-btn ${filtersOpen || activeFilters.size > 0 ? 'active' : ''}`}
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                >
+                  <Chevron open={filtersOpen} />
+                  <span>Filters{activeFilters.size > 0 ? ` (${activeFilters.size})` : ''}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn filter-drawer-btn ${starredOnly ? 'active' : ''}`}
+                  onClick={() => setStarredOnly((v) => !v)}
+                  title="Show only starred umbrellas, chains, or PRs"
+                >
+                  ★ Starred
+                </button>
+              </div>
               {activeFilters.size > 0 && (
                 <button type="button" className="link-btn" onClick={() => setActiveFilters(new Set())}>
                   Clear
@@ -383,14 +530,32 @@ export function App() {
             {visibleUmbrellas.map((u) => {
               const isUmbExp = expandedUmbrellas[u.key] ?? true;
               const isUmbSel = selection?.kind === 'umbrella' && selection.umbrellaKey === u.key;
-              const filteredPrs = Object.values(u.prs).filter((p) =>
-                matchesActiveFilters(p, activeFilters),
-              );
+              const filteredPrs = Object.values(u.prs).filter((p) => matchesActiveFilters(p, activeFilters));
               const umbMarkers = computeMarkers(filteredPrs);
+              const umbIds = visibleUmbrellas.map((x) => x.key);
+              const umbStarKey = `u:${u.key}`;
+              const orderedChains = applyCustomOrder(u.chains, (c) => c.id, customOrder[`chains:${u.key}`]);
+              const orderedStandalone = applyCustomOrder(
+                u.standalonePrIds,
+                (id) => id,
+                customOrder[`standalone:${u.key}`],
+              );
 
               return (
                 <div key={u.key} className="tree-umbrella">
-                  <div className={`tree-row ${isUmbSel ? 'selected' : ''}`}>
+                  <div
+                    className={`tree-row ${isUmbSel ? 'selected' : ''} ${dragOverKey === `umb:${u.key}` ? 'drag-over' : ''}`}
+                    draggable
+                    onDragStart={() => setDragState({ groupKey: 'umbrellas', itemId: u.key })}
+                    onDragOver={(e) => {
+                      if (dragState?.groupKey === 'umbrellas') {
+                        e.preventDefault();
+                        setDragOverKey(`umb:${u.key}`);
+                      }
+                    }}
+                    onDragLeave={() => setDragOverKey(null)}
+                    onDrop={() => handleDrop('umbrellas', u.key, umbIds)}
+                  >
                     <button
                       type="button"
                       className="chevron-btn"
@@ -408,33 +573,61 @@ export function App() {
                       <span className="dot" style={{ background: u.color }} />
                       <span className="tree-label">{u.shortName}</span>
                     </button>
-                    <a
-                      className="tree-issue-link mono"
-                      href={u.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={`Open ${u.key}`}
-                    >
-                      {u.key}
-                    </a>
+                    {!u.isSynthetic && u.url && (
+                      <a
+                        className="tree-issue-link mono"
+                        href={u.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Open ${u.key}`}
+                      >
+                        {u.key}
+                      </a>
+                    )}
                     {!isUmbExp && <MarkerBadges {...umbMarkers} />}
+                    <button
+                      type="button"
+                      className={`star-btn ${starred.has(umbStarKey) ? 'starred' : ''}`}
+                      onClick={(e) => toggleStar(umbStarKey, e)}
+                      aria-label={`Star ${u.shortName}`}
+                    >
+                      {starred.has(umbStarKey) ? '★' : '☆'}
+                    </button>
                     <span className="tree-count num">{filteredPrs.length}</span>
                   </div>
 
                   {isUmbExp && (
                     <div>
-                      {u.chains.map((chain) => {
-                        const visibleNodes = chain.nodes.filter((n) =>
-                          matchesActiveFilters(u.prs[n.prId], activeFilters),
+                      {orderedChains.map((chain) => {
+                        if (!isChainStarVisible(u, chain)) return null;
+                        const visibleNodes = chain.nodes.filter(
+                          (n) =>
+                            matchesActiveFilters(u.prs[n.prId], activeFilters) &&
+                            isPrStarVisible(u, n.prId, chain.id),
                         );
                         if (!visibleNodes.length) return null;
                         const isChainExp = expandedChains[chain.id] ?? true;
                         const isChainSel = selection?.kind === 'chain' && selection.chainId === chain.id;
                         const chainMarkers = computeMarkers(visibleNodes.map((n) => u.prs[n.prId]));
+                        const chainGroupKey = `chains:${u.key}`;
+                        const chainIds = orderedChains.map((c) => c.id);
+                        const chainStarKey = `c:${chain.id}`;
 
                         return (
                           <div key={chain.id}>
-                            <div className={`tree-row chain-row ${isChainSel ? 'selected' : ''}`}>
+                            <div
+                              className={`tree-row chain-row ${isChainSel ? 'selected' : ''} ${dragOverKey === `ch:${chain.id}` ? 'drag-over' : ''}`}
+                              draggable
+                              onDragStart={() => setDragState({ groupKey: chainGroupKey, itemId: chain.id })}
+                              onDragOver={(e) => {
+                                if (dragState?.groupKey === chainGroupKey) {
+                                  e.preventDefault();
+                                  setDragOverKey(`ch:${chain.id}`);
+                                }
+                              }}
+                              onDragLeave={() => setDragOverKey(null)}
+                              onDrop={() => handleDrop(chainGroupKey, chain.id, chainIds)}
+                            >
                               <button
                                 type="button"
                                 className="chevron-btn"
@@ -454,12 +647,21 @@ export function App() {
                                 <span className="tree-label">{chain.label}</span>
                               </button>
                               {!isChainExp && <MarkerBadges {...chainMarkers} />}
+                              <button
+                                type="button"
+                                className={`star-btn ${starred.has(chainStarKey) ? 'starred' : ''}`}
+                                onClick={(e) => toggleStar(chainStarKey, e)}
+                                aria-label={`Star ${chain.label}`}
+                              >
+                                {starred.has(chainStarKey) ? '★' : '☆'}
+                              </button>
                             </div>
 
                             {isChainExp &&
                               visibleNodes.map((n) => {
                                 const pr = u.prs[n.prId];
                                 const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
+                                const prStarKey = `p:${pr.id}`;
                                 return (
                                   <div key={pr.id} className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}>
                                     <button
@@ -482,6 +684,14 @@ export function App() {
                                       </a>
                                     )}
                                     <MarkerBadges {...computeMarkers([pr])} />
+                                    <button
+                                      type="button"
+                                      className={`star-btn ${starred.has(prStarKey) ? 'starred' : ''}`}
+                                      onClick={(e) => toggleStar(prStarKey, e)}
+                                      aria-label={`Star ${pr.label}`}
+                                    >
+                                      {starred.has(prStarKey) ? '★' : '☆'}
+                                    </button>
                                   </div>
                                 );
                               })}
@@ -489,13 +699,31 @@ export function App() {
                         );
                       })}
 
-                      {u.standalonePrIds
+                      {orderedStandalone
                         .map((id) => u.prs[id])
-                        .filter((pr) => pr && matchesActiveFilters(pr, activeFilters))
+                        .filter(
+                          (pr) =>
+                            pr && matchesActiveFilters(pr, activeFilters) && isPrStarVisible(u, pr.id),
+                        )
                         .map((pr) => {
                           const isPrSel = selection?.kind === 'pr' && selection.prId === pr.id;
+                          const prGroupKey = `standalone:${u.key}`;
+                          const prStarKey = `p:${pr.id}`;
                           return (
-                            <div key={pr.id} className={`tree-row pr-row ${isPrSel ? 'selected' : ''}`}>
+                            <div
+                              key={pr.id}
+                              className={`tree-row pr-row ${isPrSel ? 'selected' : ''} ${dragOverKey === `pr:${pr.id}` ? 'drag-over' : ''}`}
+                              draggable
+                              onDragStart={() => setDragState({ groupKey: prGroupKey, itemId: pr.id })}
+                              onDragOver={(e) => {
+                                if (dragState?.groupKey === prGroupKey) {
+                                  e.preventDefault();
+                                  setDragOverKey(`pr:${pr.id}`);
+                                }
+                              }}
+                              onDragLeave={() => setDragOverKey(null)}
+                              onDrop={() => handleDrop(prGroupKey, pr.id, orderedStandalone)}
+                            >
                               <button
                                 type="button"
                                 className="tree-select-btn"
@@ -516,6 +744,14 @@ export function App() {
                                 </a>
                               )}
                               <MarkerBadges {...computeMarkers([pr])} />
+                              <button
+                                type="button"
+                                className={`star-btn ${starred.has(prStarKey) ? 'starred' : ''}`}
+                                onClick={(e) => toggleStar(prStarKey, e)}
+                                aria-label={`Star ${pr.label}`}
+                              >
+                                {starred.has(prStarKey) ? '★' : '☆'}
+                              </button>
                             </div>
                           );
                         })}
@@ -524,7 +760,11 @@ export function App() {
                 </div>
               );
             })}
-            {!visibleUmbrellas.length && <div className="empty-state">No umbrellas visible.</div>}
+            {!visibleUmbrellas.length && (
+              <div className="empty-state">
+                {starredOnly ? 'No starred items match.' : 'No umbrellas visible.'}
+              </div>
+            )}
           </nav>
 
           <div className="sidebar-legend" aria-label="Marker legend">
@@ -545,6 +785,16 @@ export function App() {
 
         <main className="detail-pane">
           {!snapshot && <div className="empty-state">Loading portfolio graph...</div>}
+
+          {snapshot && selection?.kind === 'attention' && (
+            <AttentionDetail
+              items={attentionItems}
+              snapshot={snapshot}
+              onJumpToPr={(umbrellaKey, prId) => selectItem({ kind: 'pr', umbrellaKey, prId })}
+              onJumpToUmbrella={(umbrellaKey) => selectItem({ kind: 'umbrella', umbrellaKey })}
+              onDismiss={handleDismissAttention}
+            />
+          )}
 
           {snapshot && selectedUmbrella && selection?.kind === 'umbrella' && (
             <UmbrellaDetail
@@ -582,6 +832,73 @@ export function App() {
   );
 }
 
+function AttentionDetail({
+  items,
+  snapshot,
+  onJumpToPr,
+  onJumpToUmbrella,
+  onDismiss,
+}: {
+  items: AttentionItem[];
+  snapshot: PortfolioSnapshot;
+  onJumpToPr: (umbrellaKey: string, prId: string) => void;
+  onJumpToUmbrella: (umbrellaKey: string) => void;
+  onDismiss: (id: string) => void;
+}) {
+  return (
+    <div>
+      <section className="detail-header">
+        <div className="detail-title-row">
+          <h1>Sessions Waiting on You</h1>
+          <span className="badge badge-waiting_review num">{items.length}</span>
+        </div>
+        <p className="detail-desc">
+          Agent sessions reported via <span className="mono">POST /api/attention</span> that need your decision to unblock work.
+        </p>
+      </section>
+
+      <div className="section-list">
+        {items.length ? (
+          items.map((item) => {
+            const umb = item.umbrellaKey
+              ? snapshot.umbrellas.find((u) => u.key === item.umbrellaKey)
+              : undefined;
+            const pr = umb && item.prId ? umb.prs[item.prId] : undefined;
+            return (
+              <div key={item.id} className="card">
+                <div className="pr-item-top" style={{ marginBottom: 8 }}>
+                  <span className="badge badge-waiting_review mono">{item.source}</span>
+                  <strong className="mono">{item.session}</strong>
+                  <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                    {umb && pr && (
+                      <button type="button" className="btn" onClick={() => onJumpToPr(umb.key, pr.id)}>
+                        Open {pr.label}
+                      </button>
+                    )}
+                    {umb && !pr && (
+                      <button type="button" className="btn" onClick={() => onJumpToUmbrella(umb.key)}>
+                        Open {umb.shortName}
+                      </button>
+                    )}
+                    <button type="button" className="btn" onClick={() => onDismiss(item.id)}>
+                      Dismiss
+                    </button>
+                  </span>
+                </div>
+                <div className="pr-item-title">{item.summary}</div>
+              </div>
+            );
+          })
+        ) : (
+          <div className="card">
+            <div className="empty-state">No sessions currently waiting on you.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
   const downstreamCount = Math.max(pr.blocksPrIds.length, pr.blocksIssueKeys.length);
   return (
@@ -613,6 +930,7 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
             {pr.issueKey} ↗
           </a>
         )}
+        {pr.readyToMerge && <span className="badge badge-ready">Ready to merge</span>}
         <span className={`badge badge-${pr.reviewStatus.primary}`}>
           {reviewBadgeLabel(pr.reviewStatus.primary)}
         </span>
@@ -626,6 +944,7 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
             Blocked by {pr.blockedByPrIds.length} {pr.blockedByPrIds.length === 1 ? 'PR' : 'PRs'}
           </span>
         )}
+        {pr.ciState === 'FAILURE' && <span className="badge badge-marker-f">CI failing</span>}
         {!pr.convergence.converging && <span className="badge badge-warn">Not converging</span>}
         <span className="mono num" style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
           {pr.loc.toLocaleString('en-US')} LOC
@@ -633,6 +952,14 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
       </div>
       <div className="pr-item-title">{pr.title}</div>
       <div className="pr-item-meta">
+        {pr.author && <span>@{pr.author}</span>}
+        <span>Updated {formatHours(pr.waitingHours)} ago</span>
+        {(pr.unresolvedThreads ?? 0) > 0 && (
+          <span>{pr.unresolvedThreads} unresolved {pr.unresolvedThreads === 1 ? 'thread' : 'threads'}</span>
+        )}
+        {(pr.requestedReviewers?.length ?? 0) > 0 && (
+          <span>Requested: {pr.requestedReviewers!.join(', ')}</span>
+        )}
         {pr.reviewStatus.humanApprovers.length > 0 && (
           <span>Human approved: {pr.reviewStatus.humanApprovers.join(', ')}</span>
         )}
@@ -674,21 +1001,27 @@ function UmbrellaDetail({
         <div className="detail-title-row">
           <span className="dot" style={{ background: umbrella.color }} />
           <h1>{umbrella.title}</h1>
-          <a className="badge badge-neutral mono" href={umbrella.url} target="_blank" rel="noopener noreferrer">
-            {umbrella.key} ↗
-          </a>
+          {!umbrella.isSynthetic && umbrella.url && (
+            <a className="badge badge-neutral mono" href={umbrella.url} target="_blank" rel="noopener noreferrer">
+              {umbrella.key} ↗
+            </a>
+          )}
         </div>
         <p className="detail-desc">{umbrella.description}</p>
         <div className="progress-strip num">
-          <span>
-            Merged: <strong>{umbrella.counts.mergedPrs}</strong> / {umbrella.counts.totalPrs} ({pct}%)
-          </span>
-          <div className="progress-bar-bg">
-            <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
-          </div>
+          {!umbrella.isSynthetic && (
+            <>
+              <span>
+                Merged: <strong>{umbrella.counts.mergedPrs}</strong> / {umbrella.counts.totalPrs} ({pct}%)
+              </span>
+              <div className="progress-bar-bg">
+                <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </>
+          )}
           <span>Open: <strong>{umbrella.counts.openPrs}</strong></span>
+          <span>Ready: <strong>{umbrella.counts.readyToMerge}</strong></span>
           <span>Changes req: <strong>{umbrella.counts.changesRequested}</strong></span>
-          <span>Approved: <strong>{umbrella.counts.approved}</strong></span>
           <span>Waiting: <strong>{umbrella.counts.waitingReview}</strong></span>
           <span>Blocking PRs: <strong>{umbrella.counts.blockingDownstream}</strong></span>
         </div>
@@ -722,6 +1055,10 @@ function UmbrellaDetail({
         <div className="section-list">
           <div className="card">
             <div className="kv-grid num">
+              <div className="kv-box">
+                <div className="kv-label">Ready to Merge</div>
+                <div className="kv-value">{umbrella.counts.readyToMerge}</div>
+              </div>
               <div className="kv-box">
                 <div className="kv-label">Approved (Human)</div>
                 <div className="kv-value">{umbrella.counts.approvedHuman}</div>
@@ -773,16 +1110,30 @@ function UmbrellaDetail({
                   >
                     <div className="pr-item-top">
                       <strong>{chain.label}</strong>
+                      {chain.issueKey && chain.issueUrl && (
+                        <a
+                          className="badge badge-neutral mono"
+                          href={chain.issueUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {chain.issueKey} ↗
+                        </a>
+                      )}
                       {root && (
                         <span className={`badge badge-${root.reviewStatus.primary}`}>
                           Root: {reviewBadgeLabel(root.reviewStatus.primary)}
                         </span>
                       )}
                     </div>
+                    {chain.description && <div className="chain-desc">{chain.description}</div>}
                   </div>
                 );
               })}
-              {umbrella.chains.length === 0 && <div className="empty-state">No multi-PR chains in this umbrella.</div>}
+              {umbrella.chains.length === 0 && (
+                <div className="empty-state">No multi-PR chains in this umbrella.</div>
+              )}
             </div>
           </div>
         </div>
@@ -796,7 +1147,10 @@ function UmbrellaDetail({
             return (
               <div key={chain.id} className="card">
                 <div className="card-title">
-                  <span>{chain.label}</span>
+                  <div>
+                    <span>{chain.label}</span>
+                    {chain.description && <div className="chain-desc">{chain.description}</div>}
+                  </div>
                   <button type="button" className="btn" onClick={() => onSelectChain(chain.id)}>
                     Inspect chain
                   </button>
@@ -871,12 +1225,20 @@ function ChainDetail({
       <section className="detail-header">
         <div className="detail-title-row">
           <h1>{chain.label}</h1>
-          <a className="badge badge-neutral mono" href={umbrella.url} target="_blank" rel="noopener noreferrer">
-            {umbrella.key} ↗
-          </a>
+          {chain.issueKey && chain.issueUrl && (
+            <a className="badge badge-neutral mono" href={chain.issueUrl} target="_blank" rel="noopener noreferrer">
+              {chain.issueKey} ↗
+            </a>
+          )}
+          {!umbrella.isSynthetic && umbrella.url && (
+            <a className="badge badge-neutral mono" href={umbrella.url} target="_blank" rel="noopener noreferrer">
+              {umbrella.key} ↗
+            </a>
+          )}
         </div>
         <p className="detail-desc">
-          Ordered merge pipeline from root blocker to tail. Each PR waits on the previous PR in the chain.
+          {chain.description ??
+            'Ordered merge pipeline from root blocker to tail. Each PR waits on the previous PR in the chain.'}
         </p>
       </section>
 
@@ -913,6 +1275,10 @@ function ChainDetail({
       {activeTab === 'health' && (
         <div className="card">
           <div className="kv-grid num">
+            <div className="kv-box">
+              <div className="kv-label">Ready to Merge</div>
+              <div className="kv-value">{prs.filter((p) => p.readyToMerge).length}</div>
+            </div>
             <div className="kv-box">
               <div className="kv-label">Changes Requested</div>
               <div className="kv-value">{prs.filter((p) => p.reviewStatus.hasChangesRequested).length}</div>
@@ -960,6 +1326,7 @@ function PrDetail({
               {pr.issueKey} ↗
             </a>
           )}
+          {pr.readyToMerge && <span className="badge badge-ready">Ready to merge</span>}
           <span className={`badge badge-${pr.reviewStatus.primary}`}>
             {reviewBadgeLabel(pr.reviewStatus.primary)}
           </span>
@@ -974,6 +1341,12 @@ function PrDetail({
             </span>
           )}
           {!pr.convergence.converging && <span className="badge badge-warn">Not converging</span>}
+        </div>
+        <div className="pr-item-meta" style={{ marginTop: 8 }}>
+          {pr.author && <span>Author: <strong>@{pr.author}</strong></span>}
+          <span className="mono">{pr.headBranch} → {pr.baseBranch}</span>
+          <span>Age: {formatHours(pr.ageHours)}</span>
+          <span>Last update: {formatHours(pr.waitingHours)} ago</span>
         </div>
       </section>
 
@@ -1007,8 +1380,8 @@ function PrDetail({
                 <div className="kv-value">{pr.reviewRounds}</div>
               </div>
               <div className="kv-box">
-                <div className="kv-label">Mergeable</div>
-                <div className="kv-value">{pr.mergeable}</div>
+                <div className="kv-label">Unresolved Threads</div>
+                <div className="kv-value">{pr.unresolvedThreads ?? 0}</div>
               </div>
               <div className="kv-box">
                 <div className="kv-label">CI State</div>
@@ -1020,6 +1393,7 @@ function PrDetail({
           <div className="card">
             <div className="card-title">Review Breakdown</div>
             <div className="pr-item-meta">
+              <span>Requested reviewers: <strong>{pr.requestedReviewers?.join(', ') || 'None'}</strong></span>
               <span>Human approvers: <strong>{pr.reviewStatus.humanApprovers.join(', ') || 'None'}</strong></span>
               <span>Bot approvers: <strong>{pr.reviewStatus.botApprovers.join(', ') || 'None'}</strong></span>
               <span>Human changes requested: <strong>{pr.reviewStatus.humanRequesters.join(', ') || 'None'}</strong></span>
@@ -1030,7 +1404,7 @@ function PrDetail({
           <div className="card">
             <div className="card-title">Convergence Signals</div>
             {pr.convergence.converging ? (
-              <div className="empty-state">Converging normally — no churn, size, or conflict flags.</div>
+              <div className="empty-state">Converging normally — no churn, size, or staleness flags.</div>
             ) : (
               <ul style={{ margin: 0, paddingLeft: 18 }}>
                 {pr.convergence.reasons.map((r) => (
@@ -1045,7 +1419,7 @@ function PrDetail({
       {activeTab === 'deps' && (
         <div className="section-list">
           <div className="card">
-            <div className="card-title">Waits On ({pr.blockedByPrIds.length})</div>
+            <div className="card-title">Blocked By ({pr.blockedByPrIds.length})</div>
             {pr.blockedByPrIds.length ? (
               <div className="chain-steps">
                 {pr.blockedByPrIds.map((id) =>
@@ -1057,12 +1431,12 @@ function PrDetail({
                 )}
               </div>
             ) : (
-              <div className="empty-state">Root PR — not waiting on any open upstream PR.</div>
+              <div className="empty-state">Root PR — not blocked by any open upstream PR.</div>
             )}
           </div>
 
           <div className="card">
-            <div className="card-title">Blocks ({pr.blocksPrIds.length})</div>
+            <div className="card-title">Blocking Downstream ({pr.blocksPrIds.length})</div>
             {pr.blocksPrIds.length ? (
               <div className="chain-steps">
                 {pr.blocksPrIds.map((id) =>

@@ -1,7 +1,47 @@
 import { CodeHostAdapter, IssueTrackerAdapter } from './adapters.js';
-import { RawIssue, RawPullRequest, RawUmbrella } from './types.js';
+import { AttentionItem, ChainMetadata, RawIssue, RawPullRequest, RawUmbrella } from './types.js';
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+
+export function getDemoChainMeta(): Record<string, ChainMetadata> {
+  return {
+    'starworks/warp-drive#1401': {
+      title: 'Toroidal Metric Containment Stack',
+      description: 'Core warp-bubble field containment, curvature calibration, and Hawking-radiation heat rejection.',
+    },
+    'starworks/warp-drive#1420': {
+      title: 'Jump Safety & Causality Interlock',
+      description: 'Inertial dampener pre-jump handshake and mid-jump causality abort safeguards.',
+    },
+    'starworks/asteroid-miner#612': {
+      title: 'Belt Prospecting to L5 Return',
+      description: 'End-to-end platinum assay, harpoon anchoring, and mass-driver ore trajectory sync.',
+    },
+  };
+}
+
+export function getDemoAttentionItems(): AttentionItem[] {
+  return [
+    {
+      id: 'sess-ftl-105',
+      source: 'cmux',
+      session: 'workspace:14 · ftl-105-causality',
+      summary: 'Waiting on your go-ahead to split Warp PR #1424 along the abort-interlock seam (5 review rounds)',
+      umbrellaKey: 'FTL-100',
+      prId: 'starworks/warp-drive#1424',
+      since: hoursAgo(1),
+    },
+    {
+      id: 'sess-dys-301',
+      source: 'cmux',
+      session: 'workspace:22 · dys-301-mirror-swarm',
+      summary: 'Human approved by @f-dyson, but bot requested changes on 5,160 LOC — approve freeze or split?',
+      umbrellaKey: 'DYS-300',
+      prId: 'starworks/dyson-grid#1388',
+      since: hoursAgo(2),
+    },
+  ];
+}
 
 export class DemoTrackerAdapter implements IssueTrackerAdapter {
   readonly name = 'Demo Issue Tracker';
@@ -190,6 +230,7 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         issueKey: 'FTL-101',
         issueUrl: 'https://github.com/Sayfan-AI/canopy',
         umbrellaKey: 'FTL-100',
+        author: 'g-laforge',
         isDraft: false,
         headBranch: 'ftl-101-toroidal-containment',
         baseBranch: 'main',
@@ -198,6 +239,9 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         additions: 640,
         deletions: 120,
         reviewRounds: 2,
+        unresolvedThreads: 0,
+        requestedReviewers: [],
+        createdAt: hoursAgo(20),
         updatedAt: hoursAgo(2),
         reviews: [
           { author: 'z-cochrane', state: 'APPROVED', submittedAt: hoursAgo(1) },
@@ -256,6 +300,7 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         issueKey: 'FTL-104',
         issueUrl: 'https://github.com/Sayfan-AI/canopy',
         umbrellaKey: 'FTL-100',
+        author: 'b-torres',
         isDraft: false,
         headBranch: 'ftl-104-inertial-handshake',
         baseBranch: 'main',
@@ -264,6 +309,9 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         additions: 185,
         deletions: 12,
         reviewRounds: 1,
+        unresolvedThreads: 0,
+        requestedReviewers: ['z-cochrane', 'm-alcubierre'],
+        createdAt: hoursAgo(30),
         updatedAt: hoursAgo(26),
         reviews: [],
       },
@@ -388,6 +436,7 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         issueKey: 'DYS-302',
         issueUrl: 'https://github.com/Sayfan-AI/canopy',
         umbrellaKey: 'DYS-300',
+        author: 'c-drummer',
         isDraft: false,
         headBranch: 'dys-302-cme-shutter',
         baseBranch: 'main',
@@ -396,8 +445,55 @@ export class DemoCodeHostAdapter implements CodeHostAdapter {
         additions: 290,
         deletions: 45,
         reviewRounds: 2,
+        unresolvedThreads: 2,
+        requestedReviewers: [],
+        createdAt: hoursAgo(18),
         updatedAt: hoursAgo(8),
         reviews: [{ author: 'f-dyson', state: 'APPROVED', submittedAt: hoursAgo(6) }],
+      },
+      {
+        id: 'starworks/station-galley#42',
+        repo: 'starworks/station-galley',
+        repoLabel: 'Galley',
+        number: 42,
+        title: '[espresso] stabilize zero-g crema pressure valve',
+        url: 'https://github.com/Sayfan-AI/canopy',
+        author: 'j-holden',
+        isDraft: false,
+        headBranch: 'fix-zero-g-espresso',
+        baseBranch: 'main',
+        mergeable: 'MERGEABLE',
+        ciState: 'SUCCESS',
+        additions: 54,
+        deletions: 12,
+        reviewRounds: 1,
+        unresolvedThreads: 0,
+        requestedReviewers: [],
+        createdAt: hoursAgo(9),
+        updatedAt: hoursAgo(1),
+        reviews: [{ author: 'a-burton', state: 'APPROVED', submittedAt: hoursAgo(1) }],
+      },
+      {
+        id: 'starworks/warp-drive#1430',
+        repo: 'starworks/warp-drive',
+        repoLabel: 'Warp',
+        number: 1430,
+        title: '[docs] update tachyonic radiation signage for deck 4',
+        url: 'https://github.com/Sayfan-AI/canopy',
+        author: 'r-barclay',
+        isDraft: false,
+        headBranch: 'docs-tachyonic-signage',
+        baseBranch: 'main',
+        mergeable: 'MERGEABLE',
+        ciState: 'SUCCESS',
+        additions: 18,
+        deletions: 4,
+        reviewRounds: 1,
+        unresolvedThreads: 0,
+        requestedReviewers: ['g-laforge'],
+        createdAt: hoursAgo(14),
+        updatedAt: hoursAgo(14),
+        reviews: [],
       },
       {
         id: 'starworks/terra-core#1355',

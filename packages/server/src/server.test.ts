@@ -40,4 +40,44 @@ describe('Canopy API & Webhooks', () => {
     expect(ftl100After.prs['starworks/warp-drive#1401'].reviewStatus.hasChangesRequested).toBe(true);
     expect(ftl100After.prs['starworks/warp-drive#1401'].reviewStatus.isApproved).toBe(false);
   });
+
+  it('supports chain metadata annotations and agent attention items via API', async () => {
+    const engine = new PortfolioEngine({ mode: 'demo' });
+    await engine.fullSync();
+    const app = createApp(engine);
+
+    const putRes = await app.request('/api/chains/starworks%2Fwarp-drive%231401/meta', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Custom Warp Stack',
+        description: 'Annotated by supervisor agent.',
+      }),
+    });
+    expect(putRes.status).toBe(200);
+
+    const postAttn = await app.request('/api/attention', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'sess-custom-1',
+        source: 'cmux',
+        session: 'workspace:99',
+        summary: 'Need approval before force-push',
+        umbrellaKey: 'FTL-100',
+      }),
+    });
+    expect(postAttn.status).toBe(200);
+
+    const snap = await (await app.request('/api/snapshot')).json();
+    const ftl100 = snap.umbrellas.find((u: any) => u.key === 'FTL-100');
+    expect(ftl100.chains[0].title).toBe('Custom Warp Stack');
+    expect(ftl100.chains[0].description).toBe('Annotated by supervisor agent.');
+    expect(snap.attention.some((a: any) => a.id === 'sess-custom-1')).toBe(true);
+
+    const delAttn = await app.request('/api/attention/sess-custom-1', { method: 'DELETE' });
+    expect(delAttn.status).toBe(200);
+    const snap2 = await (await app.request('/api/snapshot')).json();
+    expect(snap2.attention.some((a: any) => a.id === 'sess-custom-1')).toBe(false);
+  });
 });

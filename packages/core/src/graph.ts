@@ -1,5 +1,7 @@
 import { classifyReviewState, evaluateConvergence } from './review.js';
 import {
+  AttentionItem,
+  ChainMetadata,
   DEFAULT_REVIEW_POLICY,
   DependencyChain,
   PortfolioSnapshot,
@@ -12,6 +14,8 @@ import {
   UmbrellaNode,
 } from './types.js';
 
+export const ADHOC_UMBRELLA_KEY = '__adhoc__';
+
 export interface BuildGraphInput {
   umbrellas: RawUmbrella[];
   issues: RawIssue[];
@@ -19,27 +23,46 @@ export interface BuildGraphInput {
   mode: 'live' | 'demo';
   sources: string[];
   policy?: ReviewPolicy;
+  chainMeta?: Record<string, ChainMetadata>;
+  attention?: AttentionItem[];
   nowMs?: number;
+}
+
+function hoursBetween(iso: string | undefined, nowMs: number): number {
+  if (!iso) return 0;
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return 0;
+  return Math.max(0, Math.floor((nowMs - parsed) / (1000 * 60 * 60)));
 }
 
 export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapshot {
   const policy = input.policy ?? DEFAULT_REVIEW_POLICY;
   const nowMs = input.nowMs ?? Date.now();
+  const chainMeta = input.chainMeta ?? {};
 
+  const umbrellaKeys = new Set(input.umbrellas.map((u) => u.key));
   const issueByKey = new Map(input.issues.map((i) => [i.key, i]));
 
-  // Enrich all PRs first
+  // Enrich all PRs first; PRs with missing or unknown umbrellaKey land in __adhoc__
   const prNodes: PullRequestNode[] = input.pullRequests.map((pr) => {
+    const issue = pr.issueKey ? issueByKey.get(pr.issueKey) : undefined;
+    const rawUmbKey = pr.umbrellaKey ?? issue?.umbrellaKey;
+    const resolvedUmbKey = rawUmbKey && umbrellaKeys.has(rawUmbKey) ? rawUmbKey : ADHOC_UMBRELLA_KEY;
+
     const reviewStatus = classifyReviewState(pr.reviews, pr.isDraft, policy);
     const convergence = evaluateConvergence(pr, reviewStatus, policy, nowMs);
     const label = pr.repoLabel ? `${pr.repoLabel} PR #${pr.number}` : `PR #${pr.number}`;
-    const issue = pr.issueKey ? issueByKey.get(pr.issueKey) : undefined;
+
     return {
       ...pr,
+      umbrellaKey: resolvedUmbKey,
       label,
       loc: pr.additions + pr.deletions,
       reviewStatus,
       convergence,
+      readyToMerge: false,
+      waitingHours: hoursBetween(pr.updatedAt, nowMs),
+      ageHours: hoursBetween(pr.createdAt ?? pr.updatedAt, nowMs),
       isBlockingDownstream: false,
       isBlockedByPr: false,
       blocksPrIds: [],
@@ -85,19 +108,41 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
   for (const p of prNodes) {
     p.isBlockingDownstream = p.blocksPrIds.length > 0 || p.blocksIssueKeys.length > 0;
     p.isBlockedByPr = p.blockedByPrIds.length > 0;
+    p.readyToMerge =
+      !p.isDraft &&
+      p.reviewStatus.approvedByHuman &&
+      !p.reviewStatus.hasChangesRequested &&
+      p.ciState === 'SUCCESS' &&
+      !p.isBlockedByPr &&
+      (p.unresolvedThreads ?? 0) === 0;
   }
 
-  // Group into umbrellas and build topological dependency chains per umbrella
-  const umbrellas: UmbrellaNode[] = input.umbrellas.map((u) => {
+  // Include synthetic Ad-hoc PRs umbrella when any open PR has no tracked umbrella
+  const allUmbrellas: RawUmbrella[] = [...input.umbrellas];
+  const adhocPrs = prNodes.filter((p) => p.umbrellaKey === ADHOC_UMBRELLA_KEY);
+  if (adhocPrs.length > 0) {
+    allUmbrellas.push({
+      key: ADHOC_UMBRELLA_KEY,
+      shortName: 'Ad-hoc PRs',
+      title: 'Ad-hoc & Unassigned PRs',
+      description: 'Open pull requests not attached to a tracked umbrella issue.',
+      url: '',
+      status: 'active',
+      color: '#7A796F',
+      totalIssues: adhocPrs.length,
+      doneIssues: 0,
+      isSynthetic: true,
+    });
+  }
+
+  // Group into umbrellas and build hybrid chains (middle-level issues + inferred stacks)
+  const umbrellas: UmbrellaNode[] = allUmbrellas.map((u) => {
     const uPrs = prNodes.filter((p) => p.umbrellaKey === u.key);
     const uPrMap = new Map(uPrs.map((p) => [p.id, p]));
 
     const childrenMap = new Map<string, string[]>();
     const hasLocalParent = new Set<string>();
-
-    for (const p of uPrs) {
-      childrenMap.set(p.id, []);
-    }
+    for (const p of uPrs) childrenMap.set(p.id, []);
 
     for (const p of uPrs) {
       let parentId: string | undefined;
@@ -112,7 +157,76 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       }
     }
 
-    const roots = uPrs
+    const chains: DependencyChain[] = [];
+    const standalonePrIds: string[] = [];
+    const visited = new Set<string>();
+    let chainIdx = 1;
+
+    function topoOrderSubset(subset: PullRequestNode[]): Array<{ prId: string; depth: number }> {
+      const subsetIds = new Set(subset.map((p) => p.id));
+      const localHasParent = new Set<string>();
+      for (const p of subset) {
+        const par =
+          (p.stackParentId && subsetIds.has(p.stackParentId) ? p.stackParentId : undefined) ??
+          p.blockedByPrIds.find((b) => subsetIds.has(b));
+        if (par && par !== p.id) localHasParent.add(p.id);
+      }
+      const subRoots = subset
+        .filter((p) => !localHasParent.has(p.id))
+        .sort((a, b) => a.number - b.number);
+      const out: Array<{ prId: string; depth: number }> = [];
+      const seen = new Set<string>();
+      function walk(id: string, depth: number) {
+        if (seen.has(id) || !subsetIds.has(id)) return;
+        seen.add(id);
+        out.push({ prId: id, depth });
+        const kids = (childrenMap.get(id) ?? [])
+          .filter((k) => subsetIds.has(k))
+          .sort((a, b) => prById.get(a)!.number - prById.get(b)!.number);
+        for (const kid of kids) walk(kid, depth + 1);
+      }
+      for (const r of subRoots) walk(r.id, 0);
+      for (const p of subset) {
+        if (!seen.has(p.id)) walk(p.id, 0);
+      }
+      return out;
+    }
+
+    // 1. Explicit middle-level chain issues (Grandad umbrella -> Dad chain issue -> Child PRs)
+    const middleIssues = input.issues.filter(
+      (i) => i.umbrellaKey === u.key && i.parentIssueKey === u.key,
+    );
+    for (const mid of middleIssues) {
+      const childIssueKeys = new Set(
+        input.issues.filter((i) => i.parentIssueKey === mid.key).map((i) => i.key),
+      );
+      if (childIssueKeys.size === 0) continue;
+      const memberPrs = uPrs.filter((p) => p.issueKey && childIssueKeys.has(p.issueKey));
+      if (memberPrs.length === 0) continue;
+
+      const ordered = topoOrderSubset(memberPrs);
+      for (const n of ordered) visited.add(n.prId);
+      const rootId = ordered[0].prId;
+      const chainId = `${u.key}-issue-${mid.key}`;
+      const meta = chainMeta[chainId] ?? chainMeta[rootId];
+
+      chains.push({
+        id: chainId,
+        umbrellaKey: u.key,
+        label: meta?.title ?? mid.title,
+        title: meta?.title ?? mid.title,
+        description: meta?.description ?? mid.description,
+        issueKey: mid.key,
+        issueUrl: mid.url,
+        rootBlockerId: rootId,
+        nodes: ordered,
+      });
+      chainIdx += 1;
+    }
+
+    // 2. Auto-inferred chains from baseBranch / blocks edges for remaining PRs
+    const remainingPrs = uPrs.filter((p) => !visited.has(p.id));
+    const roots = remainingPrs
       .filter((p) => !hasLocalParent.has(p.id))
       .sort((a, b) => {
         const aKids = childrenMap.get(a.id)!.length > 0 ? 0 : 1;
@@ -121,11 +235,6 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
         if (a.isBlockingDownstream !== b.isBlockingDownstream) return a.isBlockingDownstream ? -1 : 1;
         return a.number - b.number;
       });
-
-    const chains: DependencyChain[] = [];
-    const standalonePrIds: string[] = [];
-    const visited = new Set<string>();
-    let chainIdx = 1;
 
     function dfs(id: string, depth: number, out: Array<{ prId: string; depth: number }>) {
       if (visited.has(id)) return;
@@ -143,15 +252,22 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       const nodes: Array<{ prId: string; depth: number }> = [];
       dfs(root.id, 0, nodes);
       if (nodes.length > 1) {
+        const chainId = `${u.key}-chain-${chainIdx}`;
+        const meta = chainMeta[chainId] ?? chainMeta[root.id];
+        const defaultLabel = `Chain ${chainIdx}: ${root.label} (${nodes.length} PRs)`;
         chains.push({
-          id: `${u.key}-chain-${chainIdx}`,
+          id: chainId,
           umbrellaKey: u.key,
-          label: `Chain ${chainIdx}: ${root.label} (${nodes.length} PRs)`,
+          label: meta?.title ? `${meta.title} (${nodes.length} PRs)` : defaultLabel,
+          title: meta?.title,
+          description: meta?.description,
+          issueKey: meta?.issueKey,
+          issueUrl: meta?.issueUrl,
           rootBlockerId: root.id,
           nodes,
         });
         chainIdx += 1;
-      } else {
+      } else if (nodes.length === 1) {
         standalonePrIds.push(root.id);
       }
     }
@@ -167,6 +283,7 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       totalPrs: u.doneIssues + uPrs.length,
       mergedPrs: u.doneIssues,
       openPrs: uPrs.length,
+      readyToMerge: uPrs.filter((p) => p.readyToMerge).length,
       approved: uPrs.filter((p) => p.reviewStatus.isApproved).length,
       approvedHuman: uPrs.filter((p) => p.reviewStatus.approvedByHuman).length,
       approvedBot: uPrs.filter((p) => p.reviewStatus.approvedByBot).length,
@@ -199,5 +316,6 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
     mode: input.mode,
     sources: input.sources,
     umbrellas,
+    attention: input.attention ?? [],
   };
 }

@@ -56,11 +56,21 @@ export interface ConvergenceStatus {
   reasons: string[];
 }
 
+export interface ChainMetadata {
+  title?: string;
+  description?: string;
+  issueKey?: string;
+  issueUrl?: string;
+}
+
 export interface RawIssue {
   key: string;
   title: string;
+  description?: string;
   url: string;
   umbrellaKey: string;
+  /** Optional middle-level parent issue (Grandad -> Dad -> Child). */
+  parentIssueKey?: string;
   status: string;
   completed: boolean;
   canceled?: boolean;
@@ -78,6 +88,8 @@ export interface RawUmbrella {
   color: string;
   totalIssues: number;
   doneIssues: number;
+  /** True for the synthetic Ad-hoc / No Umbrella bucket. */
+  isSynthetic?: boolean;
   metadata?: Record<string, string>;
 }
 
@@ -88,9 +100,11 @@ export interface RawPullRequest {
   number: number;
   title: string;
   url: string;
+  author?: string;
   issueKey?: string;
   issueUrl?: string;
-  umbrellaKey: string;
+  /** Optional: PRs without a matching umbrella land in the synthetic Ad-hoc PRs umbrella. */
+  umbrellaKey?: string;
   isDraft: boolean;
   headBranch: string;
   baseBranch: string;
@@ -99,15 +113,23 @@ export interface RawPullRequest {
   additions: number;
   deletions: number;
   reviewRounds: number;
+  unresolvedThreads?: number;
+  requestedReviewers?: string[];
+  createdAt?: string;
   updatedAt: string;
   reviews: PullRequestReview[];
 }
 
 export interface PullRequestNode extends RawPullRequest {
+  umbrellaKey: string;
   label: string;
   loc: number;
   reviewStatus: ReviewStatus;
   convergence: ConvergenceStatus;
+  /** True when human-approved, no changes requested, CI green, zero unresolved threads, and not blocked by an upstream PR. */
+  readyToMerge: boolean;
+  waitingHours: number;
+  ageHours: number;
   /** True when other open PRs or issues are waiting on this PR to merge. */
   isBlockingDownstream: boolean;
   /** True when this PR is waiting on at least one upstream open PR to merge first. */
@@ -122,6 +144,10 @@ export interface DependencyChain {
   id: string;
   umbrellaKey: string;
   label: string;
+  title?: string;
+  description?: string;
+  issueKey?: string;
+  issueUrl?: string;
   rootBlockerId: string;
   nodes: Array<{
     prId: string;
@@ -133,6 +159,7 @@ export interface UmbrellaCounts {
   totalPrs: number;
   mergedPrs: number;
   openPrs: number;
+  readyToMerge: number;
   approved: number;
   approvedHuman: number;
   approvedBot: number;
@@ -155,9 +182,24 @@ export interface UmbrellaNode extends RawUmbrella {
   prs: Record<string, PullRequestNode>;
 }
 
+export interface AttentionItem {
+  id: string;
+  /** Short source/tool label, e.g. "cmux", "claude", "codex". */
+  source: string;
+  /** Workspace or session identifier, e.g. "workspace:45 · ftl-104". */
+  session: string;
+  /** One-line reason the session is waiting on the human. */
+  summary: string;
+  umbrellaKey?: string;
+  prId?: string;
+  url?: string;
+  since: string;
+}
+
 export interface PortfolioSnapshot {
   generatedAt: string;
   mode: 'live' | 'demo';
   sources: string[];
   umbrellas: UmbrellaNode[];
+  attention: AttentionItem[];
 }
