@@ -25,6 +25,9 @@
   --draft-bg: #eff1f4;
   --warn-fg: #9a4d09;
   --warn-bg: #fff1e0;
+  --nc-fg: #1d5fd6;
+  --nc-bg: #e7f0ff;
+  --nc-border: #9ec0fa;
 }
 
 [data-theme='dark'] {
@@ -53,6 +56,9 @@
   --draft-bg: #262b34;
   --warn-fg: #f3b169;
   --warn-bg: #382615;
+  --nc-fg: #6cb4ff;
+  --nc-bg: #162a45;
+  --nc-border: #2c5282;
 }
 
 * {
@@ -587,8 +593,9 @@ a:hover {
   font-size: 11px;
 }
 .badge-warn {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
+  background: var(--nc-bg);
+  color: var(--nc-fg);
+  border: 1px solid var(--nc-border);
 }
 .tree-markers {
   display: inline-flex;
@@ -615,9 +622,9 @@ a:hover {
   letter-spacing: 0.02em;
 }
 .badge-marker-nc {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  border: 1px solid var(--border);
+  background: var(--nc-bg);
+  color: var(--nc-fg);
+  border: 1px solid var(--nc-border);
   padding: 1px 5px;
   font-size: 10px;
   font-weight: 700;
