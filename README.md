@@ -40,9 +40,29 @@ mkdir -p ~/.config/canopy
 cp canopy.config.example.json ~/.config/canopy/config.json
 ```
 
-Credential resolution:
-- GitHub: reads `GITHUB_TOKEN` or `GH_TOKEN`, or falls back automatically to `gh auth token --user <github.user>`.
-- Linear: reads `LINEAR_API_KEY` from the environment or `~/.config/canopy/.env`.
+### Connecting GitHub
+
+Canopy reads `GITHUB_TOKEN` or `GH_TOKEN`, or falls back automatically to `gh auth token --user <github.user>` using your local `gh` CLI login.
+
+### Connecting Linear (Recommended: Direct API)
+
+1. In Linear, open **Settings -> Security & access -> Personal API keys**, create a read-only personal API key (e.g. `canopy-local`), and copy it.
+2. Store the key in `~/.config/canopy/.env` (never in `config.json` or inside a Git repo) and restrict permissions:
+
+```bash
+chmod 700 ~/.config/canopy
+printf 'LINEAR_API_KEY=lin_api_your_key_here\n' > ~/.config/canopy/.env
+chmod 600 ~/.config/canopy/.env
+```
+
+3. Set `linear.team`, `linear.project`, and optionally `linear.umbrellaKeys` in `~/.config/canopy/config.json` (with `"mode": "api"`, which is the default) and restart Canopy. Without a Linear key, Canopy still runs in GitHub-only mode and groups open PRs under **Ad-hoc PRs**.
+
+### Optional: Deterministic Linear MCP Mode
+
+Canopy can also fetch Linear issues deterministically via a Streamable HTTP MCP server (no LLM required):
+
+- Set `"mode": "mcp"` under `linear` in `~/.config/canopy/config.json`, and optionally set `linear.mcpUrl` (defaults to `https://mcp.linear.app/mcp`).
+- If the MCP server requires Bearer/OAuth authentication, set `LINEAR_MCP_TOKEN` in `~/.config/canopy/.env` (`chmod 600`). A trusted local MCP proxy on `127.0.0.1` can be used without client auth.
 
 Webhook endpoints (optional `GITHUB_WEBHOOK_SECRET` and `LINEAR_WEBHOOK_SECRET` for HMAC verification):
 
