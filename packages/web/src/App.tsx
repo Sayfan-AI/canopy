@@ -383,11 +383,6 @@ export function App() {
     });
   }
 
-  async function handleRefresh() {
-    const res = await fetch('/api/refresh', { method: 'POST' });
-    if (res.ok) setSnapshot(await res.json());
-  }
-
   async function handleDismissAttention(id: string) {
     await fetch(`/api/attention/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
@@ -479,13 +474,12 @@ export function App() {
               Waiting on you ({attentionItems.length})
             </button>
           )}
-          <span className="live-status" title={snapshot ? `Updated ${snapshot.generatedAt}` : ''}>
-            <span className={`live-dot ${sseConnected ? '' : 'disconnected'}`} />
-            <span className="live-status-text">{sseConnected ? 'Live · SSE' : 'Connecting'}</span>
-          </span>
-          <button type="button" className="btn" onClick={handleRefresh}>
-            Refresh
-          </button>
+          {!sseConnected && (
+            <span className="live-status" title="Connection to Canopy backend lost; retrying">
+              <span className="live-dot disconnected" />
+              <span className="live-status-text">Reconnecting</span>
+            </span>
+          )}
           <button
             type="button"
             className="btn"
