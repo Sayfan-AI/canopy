@@ -468,10 +468,11 @@ export function App() {
           {attentionItems.length > 0 && (
             <button
               type="button"
-              className={`btn attention-btn ${selection?.kind === 'attention' ? 'active' : ''}`}
+              className={`btn attention-btn ${selection.kind === 'attention' ? 'active' : ''}`}
               onClick={() => selectItem({ kind: 'attention' })}
             >
-              Waiting on you ({attentionItems.length})
+              <span className="dot" style={{ background: '#d9483b' }} />
+              <span>Waiting on you ({attentionItems.length})</span>
             </button>
           )}
           {!sseConnected && (
@@ -484,9 +485,20 @@ export function App() {
             type="button"
             className="btn"
             onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-            aria-label="Toggle theme"
+            aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            style={{ padding: '5px 8px' }}
           >
-            {theme === 'light' ? 'Dark' : 'Light'}
+            {theme === 'light' ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            )}
           </button>
         </div>
       </header>
