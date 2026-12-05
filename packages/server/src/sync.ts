@@ -23,7 +23,7 @@ import {
   OutboundWebhookConfig,
   OutboundWebhookDispatcher,
   RegisteredWebhook,
-} from './webhooks.js';
+} from './outbound.js';
 
 export type SnapshotListener = (snapshot: PortfolioSnapshot) => void;
 export type TransitionListener = (events: CanopyTransitionEvent[]) => void;

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { ReviewPolicy } from '@canopy/core';
-import type { OutboundWebhookConfig } from './webhooks.js';
+import type { OutboundWebhookConfig } from './outbound.js';
 
 export interface CanopyRepoConfig {
   /** GitHub "owner/name", e.g. "starworks/warp-drive". */

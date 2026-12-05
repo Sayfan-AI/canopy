@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { PortfolioEngine } from './sync.js';
-import { OutboundWebhookDispatcher } from './webhooks.js';
+import { OutboundWebhookDispatcher } from './outbound.js';
 
 describe('Canopy API & Webhooks', () => {
   it('serves initial snapshot and applies GitHub review webhook incrementally', async () => {
