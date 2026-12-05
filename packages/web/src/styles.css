@@ -873,3 +873,17 @@ a:hover {
   cursor: pointer;
 }
 
+.tree-pr-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.tree-ref-sep {
+  color: var(--text-muted);
+  font-size: 11px;
+  user-select: none;
+}
+

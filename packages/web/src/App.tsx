@@ -282,7 +282,7 @@ export function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = loadJsonStorage<number>('canopy.sidebarWidth.v1', 340);
-    return Number.isFinite(saved) ? Math.min(720, Math.max(240, saved)) : 340;
+    return Number.isFinite(saved) ? Math.min(1400, Math.max(240, saved)) : 340;
   });
   const [resizingSidebar, setResizingSidebar] = useState(false);
 
@@ -298,8 +298,10 @@ export function App() {
       document.body.style.userSelect = 'none';
 
       const onMove = (ev: MouseEvent) => {
-        const delta = (ev.clientX - startX) / (uiScale || 1);
-        const next = Math.round(Math.min(720, Math.max(240, startWidth + delta)));
+        const scale = uiScale || 1;
+        const maxWidth = Math.max(1200, Math.floor((window.innerWidth / scale) * 0.8));
+        const delta = (ev.clientX - startX) / scale;
+        const next = Math.round(Math.min(maxWidth, Math.max(240, startWidth + delta)));
         setSidebarWidth(next);
       };
       const onUp = () => {
@@ -867,19 +869,33 @@ export function App() {
                                       onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
                                     >
                                       <span className="dot" style={{ background: statusDotColor(pr) }} />
-                                      <span className="tree-label mono">{pr.label}</span>
+                                      <span className="tree-label" title={pr.title}>{pr.title}</span>
                                     </button>
-                                    {pr.issueKey && (
+                                    <span className="tree-pr-ref mono">
                                       <a
                                         className="tree-issue-link mono"
-                                        href={pr.issueUrl ?? pr.url}
+                                        href={pr.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        title={`Open ${pr.issueKey}`}
+                                        title={`Open ${pr.label}`}
                                       >
-                                        {pr.issueKey}
+                                        #{pr.number}
                                       </a>
-                                    )}
+                                      {pr.issueKey && (
+                                        <>
+                                          <span className="tree-ref-sep">/</span>
+                                          <a
+                                            className="tree-issue-link mono"
+                                            href={pr.issueUrl ?? pr.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title={`Open ${pr.issueKey}`}
+                                          >
+                                            {pr.issueKey}
+                                          </a>
+                                        </>
+                                      )}
+                                    </span>
                                     <MarkerBadges {...computeMarkers([pr])} />
                                     <button
                                       type="button"
@@ -973,19 +989,33 @@ export function App() {
                                 onClick={() => selectItem({ kind: 'pr', umbrellaKey: u.key, prId: pr.id })}
                               >
                                 <span className="dot" style={{ background: statusDotColor(pr) }} />
-                                <span className="tree-label mono">{pr.label}</span>
+                                <span className="tree-label" title={pr.title}>{pr.title}</span>
                               </button>
-                              {pr.issueKey && (
+                              <span className="tree-pr-ref mono">
                                 <a
                                   className="tree-issue-link mono"
-                                  href={pr.issueUrl ?? pr.url}
+                                  href={pr.url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  title={`Open ${pr.issueKey}`}
+                                  title={`Open ${pr.label}`}
                                 >
-                                  {pr.issueKey}
+                                  #{pr.number}
                                 </a>
-                              )}
+                                {pr.issueKey && (
+                                  <>
+                                    <span className="tree-ref-sep">/</span>
+                                    <a
+                                      className="tree-issue-link mono"
+                                      href={pr.issueUrl ?? pr.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`Open ${pr.issueKey}`}
+                                    >
+                                      {pr.issueKey}
+                                    </a>
+                                  </>
+                                )}
+                              </span>
                               <MarkerBadges {...computeMarkers([pr])} />
                               <button
                                 type="button"
