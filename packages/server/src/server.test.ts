@@ -11,8 +11,8 @@ describe('Canopy API & Webhooks', () => {
     const res1 = await app.request('/api/snapshot');
     expect(res1.status).toBe(200);
     const snap1 = await res1.json();
-    const eng100Before = snap1.umbrellas.find((u: any) => u.key === 'ENG-100');
-    expect(eng100Before.prs['acme/platform#1401'].reviewStatus.primary).toBe('approved_human');
+    const ftl100Before = snap1.umbrellas.find((u: any) => u.key === 'FTL-100');
+    expect(ftl100Before.prs['starworks/warp-drive#1401'].reviewStatus.primary).toBe('approved_human');
 
     // Simulate a bot CHANGES_REQUESTED webhook on #1401 -> overrides approval to changes_requested_bot
     const hookRes = await app.request('/api/webhooks/github', {
@@ -22,7 +22,7 @@ describe('Canopy API & Webhooks', () => {
         'x-github-event': 'pull_request_review',
       },
       body: JSON.stringify({
-        repository: { full_name: 'acme/platform' },
+        repository: { full_name: 'starworks/warp-drive' },
         pull_request: { number: 1401 },
         review: {
           user: { login: 'coderabbitai', type: 'Bot' },
@@ -35,9 +35,9 @@ describe('Canopy API & Webhooks', () => {
 
     const res2 = await app.request('/api/snapshot');
     const snap2 = await res2.json();
-    const eng100After = snap2.umbrellas.find((u: any) => u.key === 'ENG-100');
-    expect(eng100After.prs['acme/platform#1401'].reviewStatus.primary).toBe('changes_requested_bot');
-    expect(eng100After.prs['acme/platform#1401'].reviewStatus.hasChangesRequested).toBe(true);
-    expect(eng100After.prs['acme/platform#1401'].reviewStatus.isApproved).toBe(false);
+    const ftl100After = snap2.umbrellas.find((u: any) => u.key === 'FTL-100');
+    expect(ftl100After.prs['starworks/warp-drive#1401'].reviewStatus.primary).toBe('changes_requested_bot');
+    expect(ftl100After.prs['starworks/warp-drive#1401'].reviewStatus.hasChangesRequested).toBe(true);
+    expect(ftl100After.prs['starworks/warp-drive#1401'].reviewStatus.isApproved).toBe(false);
   });
 });

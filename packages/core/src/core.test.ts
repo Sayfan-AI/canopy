@@ -74,19 +74,19 @@ describe('buildPortfolioSnapshot', () => {
     });
 
     expect(snap.umbrellas).toHaveLength(4);
-    const eng100 = snap.umbrellas.find((u) => u.key === 'ENG-100')!;
-    expect(eng100.chains).toHaveLength(2);
-    expect(eng100.chains[0].nodes.map((n) => n.prId)).toEqual([
-      'acme/platform#1401',
-      'acme/platform#1408',
-      'acme/platform#1415',
+    const ftl100 = snap.umbrellas.find((u) => u.key === 'FTL-100')!;
+    expect(ftl100.chains).toHaveLength(2);
+    expect(ftl100.chains[0].nodes.map((n) => n.prId)).toEqual([
+      'starworks/warp-drive#1401',
+      'starworks/warp-drive#1408',
+      'starworks/warp-drive#1415',
     ]);
-    expect(eng100.prs['acme/platform#1401'].isBlockingDownstream).toBe(true);
-    expect(eng100.prs['acme/platform#1401'].isBlockedByPr).toBe(false);
-    expect(eng100.prs['acme/platform#1408'].isBlockedByPr).toBe(true);
+    expect(ftl100.prs['starworks/warp-drive#1401'].isBlockingDownstream).toBe(true);
+    expect(ftl100.prs['starworks/warp-drive#1401'].isBlockedByPr).toBe(false);
+    expect(ftl100.prs['starworks/warp-drive#1408'].isBlockedByPr).toBe(true);
 
-    const eng300 = snap.umbrellas.find((u) => u.key === 'ENG-300')!;
-    const pr1388 = eng300.prs['acme/platform#1388'];
+    const dys300 = snap.umbrellas.find((u) => u.key === 'DYS-300')!;
+    const pr1388 = dys300.prs['starworks/dyson-grid#1388'];
     expect(pr1388.reviewStatus.primary).toBe('changes_requested_bot');
     expect(pr1388.convergence.converging).toBe(false);
     expect(pr1388.convergence.reasons.length).toBeGreaterThanOrEqual(2);
