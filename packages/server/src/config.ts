@@ -71,6 +71,11 @@ function loadDotEnvIfPresent(envPath: string): void {
 }
 
 export function loadCanopyConfig(argv: string[] = process.argv): LoadedConfig {
+  const demoEnv = process.env.CANOPY_DEMO?.toLowerCase();
+  if (argv.includes('--demo') || demoEnv === '1' || demoEnv === 'true') {
+    return { config: { mode: 'demo' } };
+  }
+
   let explicitPath = process.env.CANOPY_CONFIG;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--config' && argv[i + 1]) {

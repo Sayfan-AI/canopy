@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n server,web -c cyan,green \"npm run dev -w @canopy/server\" \"npm run dev -w @canopy/web\"",
+    "dev:demo": "concurrently -n server,web -c cyan,green \"CANOPY_DEMO=1 npm run dev -w @canopy/server\" \"npm run dev -w @canopy/web\"",
     "build": "npm run build -w @canopy/core && npm run build -w @canopy/server && npm run build -w @canopy/web",
     "test": "npm run test -w @canopy/core && npm run test -w @canopy/server",
     "start": "npm run start -w @canopy/server"

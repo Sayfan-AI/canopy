@@ -26,10 +26,15 @@ https://github.com/user-attachments/assets/e0f55bcb-5b6f-4f56-ae1f-87c11ed5b27b
 
 ```bash
 npm install
-npm run dev
+npm run dev:demo
 ```
 
-Open `http://localhost:5173` (API and webhooks listen on `http://localhost:8787`). Without a config file, Canopy boots in `demo` mode automatically.
+Open `http://localhost:5173` (API and webhooks listen on `http://localhost:8787`). Without a config file, `npm run dev` and `npm start` boot in `demo` mode automatically. Once you have a live `~/.config/canopy/config.json`, you can still force demo mode for a single run without touching your config:
+
+```bash
+npm start -- --demo   # built single-process server in demo mode
+npm run dev:demo      # dev mode (server + Vite) in demo mode
+```
 
 ## Live Configuration (`~/.config/canopy/config.json`)
 

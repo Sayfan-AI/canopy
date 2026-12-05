@@ -1,5 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { loadCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
 import { OutboundWebhookDispatcher } from './outbound.js';
 
@@ -141,5 +145,27 @@ describe('Canopy API & Webhooks', () => {
     const recentRes = await app.request('/api/events/recent');
     const recent = await recentRes.json();
     expect(recent.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('overrides a live config file when --demo is passed without modifying it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canopy-demo-flag-'));
+    const cfgPath = join(dir, 'config.json');
+    const liveJson = JSON.stringify({
+      mode: 'live',
+      github: { repos: [{ repo: 'starworks/warp-drive', label: 'Warp' }] },
+    });
+    writeFileSync(cfgPath, liveJson, 'utf8');
+    try {
+      const normal = loadCanopyConfig(['node', 'index.js', '--config', cfgPath]);
+      expect(normal.config.mode).toBe('live');
+      expect(normal.configPath).toBe(cfgPath);
+
+      const forcedDemo = loadCanopyConfig(['node', 'index.js', '--config', cfgPath, '--demo']);
+      expect(forcedDemo.config.mode).toBe('demo');
+      expect(forcedDemo.configPath).toBeUndefined();
+      expect(readFileSync(cfgPath, 'utf8')).toBe(liveJson);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
