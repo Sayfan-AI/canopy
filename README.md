@@ -2,7 +2,9 @@
 
 Real-time, read-only tracker for engineering **umbrellas**, **dependent PR chains**, **review blockers**, and **convergence health**.
 
-Canopy does not store history and does not mutate your repos or issue tracker. It keeps the current normalized work graph in memory (with a swappable `StateStore` interface for Redis), updates incrementally from webhooks, and pushes live diffs to a responsive web UI over Server-Sent Events (SSE).
+Canopy does not store history and does not mutate your repos or issue tracker. It keeps the current normalized work graph in memory (with a swappable `StateStore` interface for Redis), updates incrementally from webhooks, and pushes live diffs to a responsive web UI over Server-Sent Events (SSE) and to agents via filtered outbound webhooks.
+
+For the full mental model, hybrid chains, marker roll-ups, and agent webhook architecture, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Key Concepts
 
