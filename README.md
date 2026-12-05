@@ -1,8 +1,12 @@
 # Canopy
 
-Real-time, read-only tracker for engineering **umbrellas**, **dependent PR chains**, **review blockers**, and **convergence health**.
+![Canopy — Tree Canopy, Umbrellas, Chains, and PRs](docs/assets/canopy-hero.png)
 
-Canopy does not store history and does not mutate your repos or issue tracker. It keeps the current normalized work graph in memory (with a swappable `StateStore` interface for Redis), updates incrementally from webhooks, and pushes live diffs to a responsive web UI over Server-Sent Events (SSE) and to agents via filtered outbound webhooks.
+A single pane of glass for the software factory in the era of agents, built for managing lots of parallel projects, **umbrellas**, **dependent PR chains**, **review blockers**, and **convergence health** in real time.
+
+Yes, we intentionally mix our metaphors. The natural, consistent tree metaphor would've been canopy, branches, and leaves — which would've been far too tidy. Instead, we deliberately prefer mixing things up with a **tree canopy**, **umbrellas** hanging underneath it, and **chains** hanging down from each umbrella, where each link in a chain is a PR. Tree canopies, umbrellas, and chains don't ordinarily belong in the same sentence, and combining them is a funny, intentional way to picture the whole work graph at a glance.
+
+Canopy doesn't store history and doesn't mutate your repos or issue tracker. It keeps the current normalized work graph in memory (with a swappable `StateStore` interface for Redis), updates incrementally from webhooks, and pushes live diffs to a responsive web UI over Server-Sent Events (SSE) and to agents via filtered outbound webhooks.
 
 For the full mental model, hybrid chains, marker roll-ups, and agent webhook architecture, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
