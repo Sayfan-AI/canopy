@@ -90,6 +90,11 @@ export function evaluateConvergence(
   policy: ReviewPolicy = DEFAULT_REVIEW_POLICY,
   nowMs: number = Date.now(),
 ): ConvergenceStatus {
+  // An approved PR with no active change requests has already converged.
+  if (reviewStatus.isApproved && !reviewStatus.hasChangesRequested) {
+    return { converging: true, reasons: [] };
+  }
+
   const reasons: string[] = [];
   const loc = pr.additions + pr.deletions;
 

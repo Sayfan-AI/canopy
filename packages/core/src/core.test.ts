@@ -126,6 +126,35 @@ describe('buildPortfolioSnapshot', () => {
     );
     expect(conv.converging).toBe(false);
     expect(conv.reasons.length).toBe(2);
+
+    // Once approved with no active change requests, the PR has converged.
+    const approved = classifyReviewState(
+      [{ author: 'alice', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z' }],
+      false,
+    );
+    const convApproved = evaluateConvergence(
+      {
+        id: 'x#2',
+        repo: 'x',
+        number: 2,
+        title: 'approved after 5 rounds',
+        url: 'https://example.com',
+        umbrellaKey: 'U1',
+        isDraft: false,
+        headBranch: 'feat',
+        baseBranch: 'main',
+        mergeable: 'MERGEABLE',
+        ciState: 'SUCCESS',
+        additions: 2200,
+        deletions: 600,
+        reviewRounds: 5,
+        updatedAt: new Date().toISOString(),
+        reviews: [{ author: 'alice', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z' }],
+      },
+      approved,
+    );
+    expect(convApproved.converging).toBe(true);
+    expect(convApproved.reasons).toEqual([]);
   });
 
   it('includes non-PR workspaces whose issues belong to an umbrella and excludes PR-backed or anchor workspaces', async () => {
