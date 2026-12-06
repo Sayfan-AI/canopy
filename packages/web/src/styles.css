@@ -158,6 +158,19 @@ a:hover {
   gap: 8px;
 }
 
+@keyframes canopy-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.canopy-spin {
+  animation: canopy-spin 0.9s linear infinite;
+}
+
 .live-dot {
   width: 7px;
   height: 7px;

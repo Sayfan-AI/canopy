@@ -262,6 +262,8 @@ export function App() {
     return typeof saved === 'number' && saved >= 0.8 && saved <= 1.6 ? saved : DEFAULT_SCALE;
   });
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [hideInactive, setHideInactive] = useState(true);
   const [starredOnly, setStarredOnly] = useState(false);
@@ -462,6 +464,24 @@ export function App() {
     await fetch(`/api/attention/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
+  async function handleManualRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshError(null);
+    try {
+      const res = await fetch('/api/refresh', { method: 'POST' });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const next = (await res.json()) as PortfolioSnapshot;
+      setSnapshot(next);
+    } catch (err) {
+      setRefreshError(err instanceof Error ? err.message : 'Refresh failed');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   function selectItem(next: Selection) {
     setSelection(next);
     setActiveTab(next.kind === 'umbrella' ? 'overview' : 'primary');
@@ -591,6 +611,39 @@ export function App() {
               <span className="live-status-text">Reconnecting</span>
             </span>
           )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void handleManualRefresh()}
+            disabled={refreshing}
+            aria-label={refreshing ? 'Refreshing data' : 'Refresh data'}
+            title={
+              refreshing
+                ? 'Refreshing data...'
+                : refreshError
+                  ? `Refresh failed (${refreshError}) — click to retry`
+                  : snapshot?.generatedAt
+                    ? `Refresh data now (last updated ${new Date(snapshot.generatedAt).toLocaleTimeString()})`
+                    : 'Refresh data now'
+            }
+            style={{ padding: '5px 8px', ...(refreshError ? { borderColor: '#d9483b', color: '#d9483b' } : {}) }}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={refreshing ? 'canopy-spin' : undefined}
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+          </button>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} role="group" aria-label="Text size">
             <button
               type="button"
@@ -1008,7 +1061,6 @@ export function App() {
                                     setExpandedChains((prev) => ({ ...prev, [wsGroupId]: !prev[wsGroupId] }))
                                   }
                                 >
-                                  <span className="dot dot-workspace" />
                                   <span className="tree-label">Workspaces (No PR)</span>
                                 </button>
                                 <span className="badge badge-no-pr num">{visibleWorkspaces.length}</span>
