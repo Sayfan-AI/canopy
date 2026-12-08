@@ -92,17 +92,25 @@ if (wantsLive && config.github?.repos?.length) {
   console.log('Canopy running in demo mode (create ~/.config/canopy/config.json for live repos)');
 }
 
-await engine.fullSync();
+try {
+  await engine.fullSync();
+} catch (err) {
+  console.error('Canopy initial sync failed (will retry on next reconcile):', err);
+}
 
 if (wantsLive && configPath) {
   watchCanopyConfig(configPath, async (nextCfg) => {
-    if (nextCfg.mode === 'demo') {
-      console.warn('Canopy config reload: switching between live and demo mode requires a server restart.');
-      return;
+    try {
+      if (nextCfg.mode === 'demo') {
+        console.warn('Canopy config reload: switching between live and demo mode requires a server restart.');
+        return;
+      }
+      const { codeHost, tracker, reviewThreadProvider, policy } = buildLiveRuntime(nextCfg);
+      await engine.reconfigure({ codeHost, tracker, reviewThreadProvider, policy });
+      console.log(`Canopy hot-reloaded config from ${configPath}`);
+    } catch (err) {
+      console.error('Canopy config hot-reload failed (keeping previous state):', err);
     }
-    const { codeHost, tracker, reviewThreadProvider, policy } = buildLiveRuntime(nextCfg);
-    await engine.reconfigure({ codeHost, tracker, reviewThreadProvider, policy });
-    console.log(`Canopy hot-reloaded config from ${configPath}`);
   });
 }
 
@@ -123,7 +131,9 @@ const reconcileSeconds = Number(
 );
 if (reconcileSeconds > 0) {
   setInterval(() => {
-    void engine.fullSync();
+    void engine.fullSync().catch((err) => {
+      console.error('Canopy periodic reconcile failed (keeping last snapshot):', err);
+    });
   }, reconcileSeconds * 1000).unref();
 }
 
