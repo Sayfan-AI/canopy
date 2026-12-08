@@ -36,6 +36,16 @@ export interface CanopyConfig {
     umbrellaKeys?: string[];
   };
   policy?: Partial<ReviewPolicy>;
+  slack?: {
+    /** Slack review channel ID (e.g. "C0123456789"). */
+    channelId?: string;
+    /** Slack workspace base URL (e.g. "https://acme.slack.com"). */
+    workspaceUrl?: string;
+    /** Maximum recent review-channel messages to scan (default 200). */
+    lookbackLimit?: number;
+    /** Optional local JSON cache file mapping "owner/repo#number" -> review thread URL. */
+    cachePath?: string;
+  };
   reconcileIntervalSeconds?: number;
   outboundWebhooks?: OutboundWebhookConfig[];
 }

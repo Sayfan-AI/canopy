@@ -1512,6 +1512,18 @@ function PrCard({ pr, onClick }: { pr: PullRequestNode; onClick: () => void }) {
         <span className={`badge badge-${pr.reviewStatus.primary}`}>
           {reviewBadgeLabel(pr.reviewStatus)}
         </span>
+        {!pr.isDraft && pr.reviewStatus.primary === 'waiting_review' && pr.reviewThreadUrl && (
+          <a
+            className="badge badge-neutral mono"
+            href={pr.reviewThreadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            title="Open Slack review thread"
+          >
+            Slack review ↗
+          </a>
+        )}
         {pr.isBlockingDownstream && (
           <span className="badge badge-blocking-downstream">
             Blocking {downstreamCount} {downstreamCount === 1 ? 'PR' : 'PRs'}
@@ -1989,6 +2001,17 @@ function PrDetail({
           <span className={`badge badge-${pr.reviewStatus.primary}`}>
             {reviewBadgeLabel(pr.reviewStatus)}
           </span>
+          {!pr.isDraft && pr.reviewStatus.primary === 'waiting_review' && pr.reviewThreadUrl && (
+            <a
+              className="badge badge-neutral mono"
+              href={pr.reviewThreadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open Slack review thread"
+            >
+              Slack review ↗
+            </a>
+          )}
           {pr.isBlockingDownstream && (
             <span className="badge badge-blocking-downstream">
               Blocking {Math.max(pr.blocksPrIds.length, pr.blocksIssueKeys.length)} PRs

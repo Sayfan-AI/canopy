@@ -105,6 +105,8 @@ export interface RawPullRequest {
   author?: string;
   issueKey?: string;
   issueUrl?: string;
+  /** Optional direct URL to the PR's review discussion thread (e.g. Slack review channel). */
+  reviewThreadUrl?: string;
   /** Optional: PRs without a matching umbrella land in the synthetic Ad-hoc PRs umbrella. */
   umbrellaKey?: string;
   isDraft: boolean;

@@ -26,6 +26,12 @@ export interface WorkspaceAdapter {
   fetchWorkspaces(): Promise<RawWorkspace[]>;
 }
 
+export interface ReviewThreadAdapter {
+  readonly name: string;
+  /** Maps lowercased PR id ("owner/repo#number") to its review thread URL. */
+  fetchReviewThreadUrls(): Promise<Map<string, string>>;
+}
+
 /**
  * State store interface for live snapshots, chain annotations, and agent attention items.
  * Default implementation is in-memory; swap in Redis for multi-instance deployments.

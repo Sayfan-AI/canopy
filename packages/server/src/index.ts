@@ -7,6 +7,7 @@ import { CmuxWorkspaceAdapter } from './adapters/cmux.js';
 import { GitHubCodeHostAdapter } from './adapters/github.js';
 import { LinearMcpTrackerAdapter } from './adapters/linear-mcp.js';
 import { LinearTrackerAdapter } from './adapters/linear.js';
+import { SlackReviewThreadAdapter } from './adapters/slack.js';
 import { createApp } from './app.js';
 import { CanopyConfig, loadCanopyConfig, resolveGitHubToken, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
@@ -53,9 +54,12 @@ function buildLiveRuntime(cfg: CanopyConfig) {
           },
         };
 
+  const reviewThreadProvider = new SlackReviewThreadAdapter(cfg.slack);
+
   return {
     codeHost,
     tracker,
+    reviewThreadProvider,
     policy: { ...DEFAULT_REVIEW_POLICY, ...(cfg.policy ?? {}) },
   };
 }
@@ -68,12 +72,13 @@ let engine: PortfolioEngine;
 const wantsLive = config.mode === 'live' || (Boolean(config.github?.repos?.length) && config.mode !== 'demo');
 
 if (wantsLive && config.github?.repos?.length) {
-  const { codeHost, tracker, policy } = buildLiveRuntime(config);
+  const { codeHost, tracker, reviewThreadProvider, policy } = buildLiveRuntime(config);
   engine = new PortfolioEngine({
     mode: 'live',
     tracker,
     codeHost,
     workspaceProvider: new CmuxWorkspaceAdapter(),
+    reviewThreadProvider,
     policy,
     outboundWebhooks: config.outboundWebhooks,
   });
@@ -95,8 +100,8 @@ if (wantsLive && configPath) {
       console.warn('Canopy config reload: switching between live and demo mode requires a server restart.');
       return;
     }
-    const { codeHost, tracker, policy } = buildLiveRuntime(nextCfg);
-    await engine.reconfigure({ codeHost, tracker, policy });
+    const { codeHost, tracker, reviewThreadProvider, policy } = buildLiveRuntime(nextCfg);
+    await engine.reconfigure({ codeHost, tracker, reviewThreadProvider, policy });
     console.log(`Canopy hot-reloaded config from ${configPath}`);
   });
 }

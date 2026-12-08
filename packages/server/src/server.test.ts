@@ -7,6 +7,7 @@ import { loadCanopyConfig, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
 import { OutboundWebhookDispatcher } from './outbound.js';
 import { buildIssueByPrIdMap, resolveIssueForPullRequest } from './adapters/github.js';
+import { buildSlackPermalink, extractPrIdsFromText, SlackReviewThreadAdapter } from './adapters/slack.js';
 import type { RawIssue } from '@canopy/core';
 
 describe('Canopy API & Webhooks', () => {
@@ -281,5 +282,33 @@ describe('Canopy API & Webhooks', () => {
     );
     expect(fallback.issueKey).toBe('ENG-10');
     expect(fallback.matchedIssue?.umbrellaKey).toBe('ENG-1');
+  });
+
+  it('extracts PR IDs, builds Slack permalinks, and loads cached review thread links', async () => {
+    expect(
+      extractPrIdsFromText('Please review https://github.com/acme/widget/pull/42 and https://github.com/acme/widget/pull/43'),
+    ).toEqual(['acme/widget#42', 'acme/widget#43']);
+    expect(buildSlackPermalink('https://acme.slack.com/', 'C0123456789', '1796699350.641179')).toBe(
+      'https://acme.slack.com/archives/C0123456789/p1796699350641179',
+    );
+
+    const dir = mkdtempSync(join(tmpdir(), 'canopy-slack-test-'));
+    try {
+      const cachePath = join(dir, 'review-threads.json');
+      writeFileSync(
+        cachePath,
+        JSON.stringify({
+          'acme/widget#42': 'https://acme.slack.com/archives/C0123456789/p1796699350641179',
+        }),
+        'utf8',
+      );
+      const adapter = new SlackReviewThreadAdapter({ cachePath });
+      const links = await adapter.fetchReviewThreadUrls();
+      expect(links.get('acme/widget#42')).toBe(
+        'https://acme.slack.com/archives/C0123456789/p1796699350641179',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

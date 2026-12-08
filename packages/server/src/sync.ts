@@ -18,6 +18,7 @@ import {
   RawUmbrella,
   RawWorkspace,
   ReviewPolicy,
+  ReviewThreadAdapter,
   StateStore,
   WorkspaceAdapter,
 } from '@canopy/core';
@@ -35,6 +36,7 @@ export class PortfolioEngine {
   private tracker: IssueTrackerAdapter;
   private codeHost: CodeHostAdapter;
   private readonly workspaceProvider?: WorkspaceAdapter;
+  private reviewThreadProvider?: ReviewThreadAdapter;
   private readonly mode: 'live' | 'demo';
   private policy: ReviewPolicy;
   private readonly listeners = new Set<SnapshotListener>();
@@ -53,6 +55,7 @@ export class PortfolioEngine {
     tracker?: IssueTrackerAdapter;
     codeHost?: CodeHostAdapter;
     workspaceProvider?: WorkspaceAdapter;
+    reviewThreadProvider?: ReviewThreadAdapter;
     mode?: 'live' | 'demo';
     policy?: ReviewPolicy;
     outboundWebhooks?: OutboundWebhookConfig[];
@@ -62,6 +65,7 @@ export class PortfolioEngine {
     this.tracker = opts?.tracker ?? new DemoTrackerAdapter();
     this.codeHost = opts?.codeHost ?? new DemoCodeHostAdapter();
     this.workspaceProvider = opts?.workspaceProvider;
+    this.reviewThreadProvider = opts?.reviewThreadProvider;
     this.mode = opts?.mode ?? 'demo';
     this.policy = opts?.policy ?? DEFAULT_REVIEW_POLICY;
     this.webhooks = opts?.webhookDispatcher ?? new OutboundWebhookDispatcher(opts?.outboundWebhooks ?? []);
@@ -123,13 +127,19 @@ export class PortfolioEngine {
       }
     }
     const { umbrellas, issues } = await this.tracker.fetchUmbrellasAndIssues();
-    const [pullRequests, workspaces] = await Promise.all([
+    const [pullRequests, workspaces, reviewThreads] = await Promise.all([
       this.codeHost.fetchOpenPullRequests(issues),
       this.workspaceProvider ? this.workspaceProvider.fetchWorkspaces() : Promise.resolve([]),
+      this.reviewThreadProvider
+        ? this.reviewThreadProvider.fetchReviewThreadUrls()
+        : Promise.resolve(new Map<string, string>()),
     ]);
     this.umbrellas = umbrellas;
     this.issues = issues;
-    this.pullRequests = pullRequests;
+    this.pullRequests = pullRequests.map((pr) => {
+      const reviewThreadUrl = pr.reviewThreadUrl ?? reviewThreads.get(pr.id.toLowerCase());
+      return reviewThreadUrl ? { ...pr, reviewThreadUrl } : pr;
+    });
     this.workspaces = workspaces;
     return this.recomputeAndBroadcast();
   }
@@ -137,10 +147,12 @@ export class PortfolioEngine {
   async reconfigure(opts: {
     tracker?: IssueTrackerAdapter;
     codeHost?: CodeHostAdapter;
+    reviewThreadProvider?: ReviewThreadAdapter;
     policy?: ReviewPolicy;
   }): Promise<PortfolioSnapshot> {
     if (opts.tracker) this.tracker = opts.tracker;
     if (opts.codeHost) this.codeHost = opts.codeHost;
+    if (opts.reviewThreadProvider !== undefined) this.reviewThreadProvider = opts.reviewThreadProvider;
     if (opts.policy) this.policy = opts.policy;
     return this.fullSync();
   }
