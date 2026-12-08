@@ -2088,6 +2088,20 @@ function PrDetail({
               <span>Bot approvers: <strong>{pr.reviewStatus.botApprovers.join(', ') || 'None'}</strong></span>
               <span>Human changes requested: <strong>{pr.reviewStatus.humanRequesters.join(', ') || 'None'}</strong></span>
               <span>Bot changes requested: <strong>{pr.reviewStatus.botRequesters.join(', ') || 'None'}</strong></span>
+              {pr.reviewThreadUrl && (
+                <span>
+                  Review thread:{' '}
+                  <a
+                    className="badge badge-waiting_review mono"
+                    href={pr.reviewThreadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open Slack review thread"
+                  >
+                    Open Slack review thread ↗
+                  </a>
+                </span>
+              )}
             </div>
           </div>
 
