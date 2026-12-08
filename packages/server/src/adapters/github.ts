@@ -253,6 +253,10 @@ function isExplicitlyNonBlockingName(name: string): boolean {
   return /^\s*\[?\s*non[- ]?blocking\s*\]?/i.test(name) || /\(non[- ]?blocking\)/i.test(name);
 }
 
+function isReviewGateCheckName(name: string): boolean {
+  return /\bownership\s+requirements\b/i.test(name) || /\bcodeowners?\b/i.test(name);
+}
+
 export function computeCiState(
   rollupState: string | undefined,
   contexts: RawCheckContext[],
@@ -269,6 +273,8 @@ export function computeCiState(
   for (const ctx of contexts) {
     const rawName = (ctx.name ?? ctx.context ?? '').trim();
     if (!rawName) continue;
+    // Ownership/CODEOWNERS status checks reflect review approval, not CI build/test health.
+    if (isReviewGateCheckName(rawName)) continue;
     const state = classifyCheckContext(ctx);
     const isRequired = hasRequiredList
       ? requiredContexts.has(rawName.toLowerCase())
