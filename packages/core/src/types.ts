@@ -174,6 +174,7 @@ export interface DependencyChain {
     depth: number;
   }>;
   workspaceIds?: string[];
+  workspaces?: WorkspaceLeaf[];
 }
 
 export interface UmbrellaCounts {

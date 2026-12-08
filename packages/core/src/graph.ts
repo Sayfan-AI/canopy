@@ -165,6 +165,130 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
     const visited = new Set<string>();
     let chainIdx = 1;
 
+    // Non-PR workspaces whose Linear/tracker issue belongs to this umbrella
+    const seenWorkspaceIssues = new Set<string>();
+    const allUmbrellaWorkspaces: WorkspaceLeaf[] = [];
+    for (const ws of input.workspaces ?? []) {
+      const issueKey = ws.issueKey.toUpperCase();
+      if (issueKey === u.key || seenWorkspaceIssues.has(issueKey)) continue;
+      if ((prsByIssue.get(issueKey)?.length ?? 0) > 0) continue;
+      const issue = issueByKey.get(issueKey);
+      if (!issue || issue.umbrellaKey !== u.key) continue;
+      seenWorkspaceIssues.add(issueKey);
+      allUmbrellaWorkspaces.push({
+        id: ws.id,
+        title: ws.title,
+        issueKey,
+        issueTitle: issue.title,
+        issueUrl: issue.url,
+        issueState: issue.status,
+        umbrellaKey: u.key,
+        cwd: ws.cwd,
+        source: ws.source,
+      });
+    }
+    allUmbrellaWorkspaces.sort((a, b) => a.issueKey.localeCompare(b.issueKey));
+    const workspaceByIssue = new Map(allUmbrellaWorkspaces.map((w) => [w.issueKey, w]));
+    const assignedWorkspaceIssues = new Set<string>();
+
+    // Open-issue dependency graph within this umbrella (blocks / blockedBy)
+    const activeIssueKeys = new Set(
+      input.issues
+        .filter((i) => i.umbrellaKey === u.key && !i.completed && !i.canceled)
+        .map((i) => i.key),
+    );
+    const issueAdj = new Map<string, Set<string>>();
+    const issueDownstream = new Map<string, Set<string>>();
+    const issueUpstream = new Map<string, Set<string>>();
+    for (const k of activeIssueKeys) {
+      issueAdj.set(k, new Set());
+      issueDownstream.set(k, new Set());
+      issueUpstream.set(k, new Set());
+    }
+    function linkActiveIssues(blockerKey: string, blockedKey: string) {
+      if (blockerKey === blockedKey) return;
+      if (!activeIssueKeys.has(blockerKey) || !activeIssueKeys.has(blockedKey)) return;
+      issueAdj.get(blockerKey)!.add(blockedKey);
+      issueAdj.get(blockedKey)!.add(blockerKey);
+      issueDownstream.get(blockerKey)!.add(blockedKey);
+      issueUpstream.get(blockedKey)!.add(blockerKey);
+    }
+    for (const k of activeIssueKeys) {
+      const iss = issueByKey.get(k);
+      if (!iss) continue;
+      for (const b of iss.blocksKeys) linkActiveIssues(k, b);
+      for (const b of iss.blockedByKeys) linkActiveIssues(b, k);
+    }
+    for (const p of uPrs) {
+      if (!p.issueKey) continue;
+      for (const bid of p.blockedByPrIds) {
+        const par = uPrMap.get(bid);
+        if (par?.issueKey) linkActiveIssues(par.issueKey, p.issueKey);
+      }
+    }
+
+    function reachableActiveIssues(seedKeys: Iterable<string>): Set<string> {
+      const comp = new Set<string>();
+      const queue: string[] = [];
+      for (const s of seedKeys) {
+        if (activeIssueKeys.has(s) && !comp.has(s)) {
+          comp.add(s);
+          queue.push(s);
+        }
+      }
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const nxt of issueAdj.get(cur) ?? []) {
+          if (!comp.has(nxt)) {
+            comp.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      return comp;
+    }
+
+    function topoOrderWorkspaces(issueScope: Set<string>): WorkspaceLeaf[] {
+      const scopeList = Array.from(issueScope).sort();
+      const inDeg = new Map<string, number>();
+      for (const k of scopeList) {
+        let deg = 0;
+        for (const up of issueUpstream.get(k) ?? []) {
+          if (issueScope.has(up)) deg += 1;
+        }
+        inDeg.set(k, deg);
+      }
+      const ready = scopeList.filter((k) => (inDeg.get(k) ?? 0) === 0);
+      const orderedKeys: string[] = [];
+      const seenKeys = new Set<string>();
+      while (ready.length > 0) {
+        ready.sort();
+        const cur = ready.shift()!;
+        if (seenKeys.has(cur)) continue;
+        seenKeys.add(cur);
+        orderedKeys.push(cur);
+        for (const dn of issueDownstream.get(cur) ?? []) {
+          if (!issueScope.has(dn) || seenKeys.has(dn)) continue;
+          const nextDeg = (inDeg.get(dn) ?? 1) - 1;
+          inDeg.set(dn, nextDeg);
+          if (nextDeg <= 0) ready.push(dn);
+        }
+      }
+      for (const k of scopeList) {
+        if (!seenKeys.has(k)) orderedKeys.push(k);
+      }
+      const out: WorkspaceLeaf[] = [];
+      for (const k of orderedKeys) {
+        if (assignedWorkspaceIssues.has(k)) continue;
+        const ws = workspaceByIssue.get(k);
+        if (ws) {
+          assignedWorkspaceIssues.add(k);
+          out.push(ws);
+        }
+      }
+      return out;
+    }
+
     function topoOrderSubset(subset: PullRequestNode[]): Array<{ prId: string; depth: number }> {
       const subsetIds = new Set(subset.map((p) => p.id));
       const localHasParent = new Set<string>();
@@ -209,6 +333,7 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
 
       const ordered = topoOrderSubset(memberPrs);
       for (const n of ordered) visited.add(n.prId);
+      const midWorkspaces = topoOrderWorkspaces(new Set([mid.key, ...childIssueKeys]));
       const rootId = ordered[0].prId;
       const chainId = `${u.key}-issue-${mid.key}`;
       const meta = chainMeta[chainId] ?? chainMeta[rootId];
@@ -223,55 +348,128 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
         issueUrl: mid.url,
         rootBlockerId: rootId,
         nodes: ordered,
+        workspaceIds: midWorkspaces.length > 0 ? midWorkspaces.map((w) => w.id) : undefined,
+        workspaces: midWorkspaces.length > 0 ? midWorkspaces : undefined,
       });
       chainIdx += 1;
     }
 
-    // 2. Auto-inferred chains from baseBranch / blocks edges for remaining PRs
+    // 2. Auto-inferred chains from PR stack edges + flat issue blocks/blockedBy components
     const remainingPrs = uPrs.filter((p) => !visited.has(p.id));
-    const roots = remainingPrs
-      .filter((p) => !hasLocalParent.has(p.id))
-      .sort((a, b) => {
-        const aKids = childrenMap.get(a.id)!.length > 0 ? 0 : 1;
-        const bKids = childrenMap.get(b.id)!.length > 0 ? 0 : 1;
-        if (aKids !== bKids) return aKids - bKids;
-        if (a.isBlockingDownstream !== b.isBlockingDownstream) return a.isBlockingDownstream ? -1 : 1;
-        return a.number - b.number;
-      });
-
-    function dfs(id: string, depth: number, out: Array<{ prId: string; depth: number }>) {
-      if (visited.has(id)) return;
-      visited.add(id);
-      out.push({ prId: id, depth });
-      const kids = (childrenMap.get(id) ?? []).slice().sort((a, b) => {
-        const pa = prById.get(a)!;
-        const pb = prById.get(b)!;
-        return pa.number - pb.number;
-      });
-      for (const kid of kids) dfs(kid, depth + 1, out);
+    const remById = new Map(remainingPrs.map((p) => [p.id, p]));
+    const prAdj = new Map<string, Set<string>>();
+    for (const p of remainingPrs) prAdj.set(p.id, new Set());
+    for (const p of remainingPrs) {
+      for (const kid of childrenMap.get(p.id) ?? []) {
+        if (remById.has(kid)) {
+          prAdj.get(p.id)!.add(kid);
+          prAdj.get(kid)!.add(p.id);
+        }
+      }
+    }
+    const remPrsByIssue = new Map<string, string[]>();
+    for (const p of remainingPrs) {
+      if (!p.issueKey) continue;
+      const list = remPrsByIssue.get(p.issueKey) ?? [];
+      list.push(p.id);
+      remPrsByIssue.set(p.issueKey, list);
+    }
+    for (const p of remainingPrs) {
+      if (!p.issueKey) continue;
+      const compIssues = reachableActiveIssues([p.issueKey]);
+      for (const ik of compIssues) {
+        for (const otherPrId of remPrsByIssue.get(ik) ?? []) {
+          if (otherPrId !== p.id) {
+            prAdj.get(p.id)!.add(otherPrId);
+            prAdj.get(otherPrId)!.add(p.id);
+          }
+        }
+      }
     }
 
-    for (const root of roots) {
-      const nodes: Array<{ prId: string; depth: number }> = [];
-      dfs(root.id, 0, nodes);
-      if (nodes.length > 1) {
+    interface InferredComponent {
+      prs: PullRequestNode[];
+      ordered: Array<{ prId: string; depth: number }>;
+      root: PullRequestNode;
+      compIssues: Set<string>;
+      hasDownstreamOpenIssues: boolean;
+    }
+
+    const compSeen = new Set<string>();
+    const components: InferredComponent[] = [];
+    for (const p of remainingPrs) {
+      if (compSeen.has(p.id)) continue;
+      const compPrs: PullRequestNode[] = [];
+      const q = [p.id];
+      compSeen.add(p.id);
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        compPrs.push(remById.get(cur)!);
+        for (const nxt of prAdj.get(cur) ?? []) {
+          if (!compSeen.has(nxt)) {
+            compSeen.add(nxt);
+            q.push(nxt);
+          }
+        }
+      }
+      const ordered = topoOrderSubset(compPrs);
+      const root = prById.get(ordered[0].prId)!;
+      const prIssueSet = new Set(
+        compPrs.map((x) => x.issueKey).filter((k): k is string => Boolean(k)),
+      );
+      const compIssues = reachableActiveIssues(prIssueSet);
+      let nonPrOpenIssues = 0;
+      for (const ik of compIssues) {
+        if (!prIssueSet.has(ik)) nonPrOpenIssues += 1;
+      }
+      components.push({
+        prs: compPrs,
+        ordered,
+        root,
+        compIssues,
+        hasDownstreamOpenIssues: nonPrOpenIssues > 0,
+      });
+    }
+
+    components.sort((a, b) => {
+      const aMulti = a.ordered.length > 1 ? 0 : 1;
+      const bMulti = b.ordered.length > 1 ? 0 : 1;
+      if (aMulti !== bMulti) return aMulti - bMulti;
+      const aChain = a.ordered.length > 1 || a.hasDownstreamOpenIssues ? 0 : 1;
+      const bChain = b.ordered.length > 1 || b.hasDownstreamOpenIssues ? 0 : 1;
+      if (aChain !== bChain) return aChain - bChain;
+      if (a.root.isBlockingDownstream !== b.root.isBlockingDownstream) {
+        return a.root.isBlockingDownstream ? -1 : 1;
+      }
+      return a.root.number - b.root.number;
+    });
+
+    for (const comp of components) {
+      for (const n of comp.ordered) visited.add(n.prId);
+      const compWorkspaces = topoOrderWorkspaces(comp.compIssues);
+      if (comp.ordered.length > 1 || compWorkspaces.length > 0 || comp.hasDownstreamOpenIssues) {
         const chainId = `${u.key}-chain-${chainIdx}`;
-        const meta = chainMeta[chainId] ?? chainMeta[root.id];
-        const defaultLabel = `Chain ${chainIdx}: ${root.label} (${nodes.length} PRs)`;
+        const meta = chainMeta[chainId] ?? chainMeta[comp.root.id];
+        const prPart = `${comp.ordered.length} PR${comp.ordered.length === 1 ? '' : 's'}`;
+        const countSuffix =
+          compWorkspaces.length > 0 ? `${prPart}, ${compWorkspaces.length} no-PR` : prPart;
+        const defaultLabel = `Chain ${chainIdx}: ${comp.root.label} (${countSuffix})`;
         chains.push({
           id: chainId,
           umbrellaKey: u.key,
-          label: meta?.title ? `${meta.title} (${nodes.length} PRs)` : defaultLabel,
+          label: meta?.title ? `${meta.title} (${countSuffix})` : defaultLabel,
           title: meta?.title,
           description: meta?.description,
           issueKey: meta?.issueKey,
           issueUrl: meta?.issueUrl,
-          rootBlockerId: root.id,
-          nodes,
+          rootBlockerId: comp.root.id,
+          nodes: comp.ordered,
+          workspaceIds: compWorkspaces.length > 0 ? compWorkspaces.map((w) => w.id) : undefined,
+          workspaces: compWorkspaces.length > 0 ? compWorkspaces : undefined,
         });
         chainIdx += 1;
-      } else if (nodes.length === 1) {
-        standalonePrIds.push(root.id);
+      } else if (comp.ordered.length === 1) {
+        standalonePrIds.push(comp.root.id);
       }
     }
 
@@ -282,29 +480,9 @@ export function buildPortfolioSnapshot(input: BuildGraphInput): PortfolioSnapsho
       }
     }
 
-    // Non-PR workspaces whose Linear/tracker issue belongs to this umbrella
-    const seenWorkspaceIssues = new Set<string>();
-    const uWorkspaces: WorkspaceLeaf[] = [];
-    for (const ws of input.workspaces ?? []) {
-      const issueKey = ws.issueKey.toUpperCase();
-      if (issueKey === u.key || seenWorkspaceIssues.has(issueKey)) continue;
-      if ((prsByIssue.get(issueKey)?.length ?? 0) > 0) continue;
-      const issue = issueByKey.get(issueKey);
-      if (!issue || issue.umbrellaKey !== u.key) continue;
-      seenWorkspaceIssues.add(issueKey);
-      uWorkspaces.push({
-        id: ws.id,
-        title: ws.title,
-        issueKey,
-        issueTitle: issue.title,
-        issueUrl: issue.url,
-        issueState: issue.status,
-        umbrellaKey: u.key,
-        cwd: ws.cwd,
-        source: ws.source,
-      });
-    }
-    uWorkspaces.sort((a, b) => a.issueKey.localeCompare(b.issueKey));
+    const uWorkspaces = allUmbrellaWorkspaces.filter(
+      (w) => !assignedWorkspaceIssues.has(w.issueKey),
+    );
 
     const counts: UmbrellaCounts = {
       totalPrs: u.doneIssues + uPrs.length,
