@@ -6,7 +6,7 @@ import { createApp } from './app.js';
 import { loadCanopyConfig, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
 import { OutboundWebhookDispatcher } from './outbound.js';
-import { buildIssueByPrIdMap, resolveIssueForPullRequest } from './adapters/github.js';
+import { buildIssueByPrIdMap, computeCiState, resolveIssueForPullRequest } from './adapters/github.js';
 import { buildSlackPermalink, extractPrIdsFromText, SlackReviewThreadAdapter } from './adapters/slack.js';
 import type { RawIssue } from '@canopy/core';
 
@@ -310,5 +310,47 @@ describe('Canopy API & Webhooks', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('ignores non-blocking CI failures when computing blocking ciState', () => {
+    const required = new Set(['ci/tests', 'ownership/check']);
+
+    // Required checks passing, non-blocking check failing -> SUCCESS (not FAILURE)
+    const passing = computeCiState(
+      'FAILURE',
+      [
+        { __typename: 'StatusContext', context: 'ci/tests', state: 'SUCCESS' },
+        { __typename: 'StatusContext', context: 'ownership/check', state: 'SUCCESS' },
+        { __typename: 'StatusContext', context: '[Non Blocking] Audit', state: 'FAILURE' },
+      ],
+      required,
+    );
+    expect(passing.ciState).toBe('SUCCESS');
+    expect(passing.nonBlockingCiFailures).toEqual(['[Non Blocking] Audit']);
+
+    // Required check pending, non-blocking check failing -> PENDING (not FAILURE)
+    const pending = computeCiState(
+      'FAILURE',
+      [
+        { __typename: 'StatusContext', context: 'ci/tests', state: 'SUCCESS' },
+        { __typename: 'StatusContext', context: 'ownership/check', state: 'PENDING' },
+        { __typename: 'StatusContext', context: '[Non Blocking] Audit', state: 'FAILURE' },
+      ],
+      required,
+    );
+    expect(pending.ciState).toBe('PENDING');
+    expect(pending.nonBlockingCiFailures).toEqual(['[Non Blocking] Audit']);
+
+    // Required check failing -> FAILURE
+    const failing = computeCiState(
+      'FAILURE',
+      [
+        { __typename: 'CheckRun', name: 'ci/tests', status: 'COMPLETED', conclusion: 'FAILURE' },
+        { __typename: 'StatusContext', context: 'ownership/check', state: 'SUCCESS' },
+      ],
+      required,
+    );
+    expect(failing.ciState).toBe('FAILURE');
+    expect(failing.nonBlockingCiFailures).toBeUndefined();
   });
 });

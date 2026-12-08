@@ -114,6 +114,8 @@ export interface RawPullRequest {
   baseBranch: string;
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   ciState: 'SUCCESS' | 'PENDING' | 'FAILURE' | 'UNKNOWN';
+  /** Names of non-required / non-blocking CI checks that failed (informational; does not mark ciState as FAILURE). */
+  nonBlockingCiFailures?: string[];
   additions: number;
   deletions: number;
   reviewRounds: number;

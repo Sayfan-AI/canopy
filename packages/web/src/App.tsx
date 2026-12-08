@@ -2023,6 +2023,14 @@ function PrDetail({
             </span>
           )}
           {!pr.convergence.converging && <span className="badge badge-warn">Not converging</span>}
+          {pr.ciState !== 'FAILURE' && pr.nonBlockingCiFailures && pr.nonBlockingCiFailures.length > 0 && (
+            <span
+              className="badge badge-neutral"
+              title={`Non-blocking failed: ${pr.nonBlockingCiFailures.join(', ')}`}
+            >
+              {pr.nonBlockingCiFailures.length} non-blocking {pr.nonBlockingCiFailures.length === 1 ? 'check' : 'checks'} failed
+            </span>
+          )}
         </div>
         <div className="pr-item-meta" style={{ marginTop: 8 }}>
           {pr.author && <span>Author: <strong>@{pr.author}</strong></span>}
