@@ -72,6 +72,44 @@ function extractIssueKey(text: string, knownIssueKeys: Set<string>): string | un
   return matches[0];
 }
 
+export function normalizePrUrlToId(url: string): string | undefined {
+  const match = url.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/i);
+  if (!match) return undefined;
+  return `${match[1]}/${match[2]}#${match[3]}`.toLowerCase();
+}
+
+export function buildIssueByPrIdMap(issues: RawIssue[]): Map<string, RawIssue> {
+  const map = new Map<string, RawIssue>();
+  for (const issue of issues) {
+    for (const url of issue.linkedPrUrls ?? []) {
+      const prId = normalizePrUrlToId(url);
+      if (!prId) continue;
+      const existing = map.get(prId);
+      // Prefer an active (non-completed, non-canceled) issue if multiple issues attach the same PR
+      if (!existing || ((existing.completed || existing.canceled) && !issue.completed && !issue.canceled)) {
+        map.set(prId, issue);
+      }
+    }
+  }
+  return map;
+}
+
+export function resolveIssueForPullRequest(
+  prId: string,
+  searchText: string,
+  issueByKey: Map<string, RawIssue>,
+  issueByPrId: Map<string, RawIssue>,
+): { issueKey?: string; matchedIssue?: RawIssue } {
+  const attached = issueByPrId.get(prId.toLowerCase());
+  if (attached) {
+    return { issueKey: attached.key, matchedIssue: attached };
+  }
+  const knownKeys = new Set(issueByKey.keys());
+  const issueKey = extractIssueKey(searchText, knownKeys);
+  const matchedIssue = issueKey ? issueByKey.get(issueKey) : undefined;
+  return { issueKey: matchedIssue?.key ?? issueKey, matchedIssue };
+}
+
 function mapCiState(raw: string | undefined): RawPullRequest['ciState'] {
   switch (raw) {
     case 'SUCCESS':
@@ -101,7 +139,7 @@ export class GitHubCodeHostAdapter implements CodeHostAdapter {
 
   async fetchOpenPullRequests(issues: RawIssue[]): Promise<RawPullRequest[]> {
     const issueByKey = new Map(issues.map((i) => [i.key.toUpperCase(), i]));
-    const knownKeys = new Set(issueByKey.keys());
+    const issueByPrId = buildIssueByPrIdMap(issues);
     const results: RawPullRequest[] = [];
 
     for (const entry of this.repos) {
@@ -130,9 +168,14 @@ export class GitHubCodeHostAdapter implements CodeHostAdapter {
         const authorLogin: string | undefined = n.author?.login;
         if (this.author && authorLogin?.toLowerCase() !== this.author) continue;
 
+        const prId = `${entry.repo}#${n.number}`;
         const searchText = `${n.headRefName ?? ''} ${n.title ?? ''} ${n.body ?? ''}`.toUpperCase();
-        const issueKey = extractIssueKey(searchText, knownKeys);
-        const matchedIssue = issueKey ? issueByKey.get(issueKey) : undefined;
+        const { issueKey, matchedIssue } = resolveIssueForPullRequest(
+          prId,
+          searchText,
+          issueByKey,
+          issueByPrId,
+        );
 
         const reviews: PullRequestReview[] = (n.reviews?.nodes ?? [])
           .filter((r: any) => r?.author?.login && r?.state)

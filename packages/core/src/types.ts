@@ -76,6 +76,8 @@ export interface RawIssue {
   canceled?: boolean;
   blocksKeys: string[];
   blockedByKeys: string[];
+  /** Explicit PR URLs attached to this issue in the tracker (takes precedence over branch-name matching). */
+  linkedPrUrls?: string[];
 }
 
 export interface RawUmbrella {

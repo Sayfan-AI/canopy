@@ -345,6 +345,15 @@ export class LinearMcpTrackerAdapter implements IssueTrackerAdapter {
         }
       }
 
+      const rawAttachments = Array.isArray(n.attachments?.nodes)
+        ? n.attachments.nodes
+        : Array.isArray(n.attachments)
+          ? n.attachments
+          : [];
+      const linkedPrUrls: string[] = rawAttachments
+        .map((a: any) => (typeof a === 'string' ? a : typeof a?.url === 'string' ? a.url : '').trim())
+        .filter((u: string) => /github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(u));
+
       const parentId = getParentIdentifier(n, byUuid);
       issues.push({
         key: id,
@@ -358,6 +367,7 @@ export class LinearMcpTrackerAdapter implements IssueTrackerAdapter {
         canceled,
         blocksKeys,
         blockedByKeys,
+        linkedPrUrls: linkedPrUrls.length > 0 ? linkedPrUrls : undefined,
       });
     }
 

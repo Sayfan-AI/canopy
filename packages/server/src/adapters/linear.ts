@@ -33,6 +33,11 @@ query CanopyIssues($filter: IssueFilter, $after: String) {
           relatedIssue { identifier }
         }
       }
+      attachments(first: 20) {
+        nodes {
+          url
+        }
+      }
     }
   }
 }
@@ -201,6 +206,10 @@ export class LinearTrackerAdapter implements IssueTrackerAdapter {
         if (rel.type === 'blockedBy') blockedByKeys.push(target);
       }
 
+      const linkedPrUrls: string[] = (n.attachments?.nodes ?? [])
+        .map((a: any) => (typeof a?.url === 'string' ? a.url.trim() : ''))
+        .filter((u: string) => /github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(u));
+
       const parentId = n.parent?.identifier ? String(n.parent.identifier).toUpperCase() : undefined;
       issues.push({
         key: id,
@@ -214,6 +223,7 @@ export class LinearTrackerAdapter implements IssueTrackerAdapter {
         canceled,
         blocksKeys,
         blockedByKeys,
+        linkedPrUrls: linkedPrUrls.length > 0 ? linkedPrUrls : undefined,
       });
     }
 

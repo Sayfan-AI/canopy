@@ -6,6 +6,8 @@ import { createApp } from './app.js';
 import { loadCanopyConfig, watchCanopyConfig } from './config.js';
 import { PortfolioEngine } from './sync.js';
 import { OutboundWebhookDispatcher } from './outbound.js';
+import { buildIssueByPrIdMap, resolveIssueForPullRequest } from './adapters/github.js';
+import type { RawIssue } from '@canopy/core';
 
 describe('Canopy API & Webhooks', () => {
   it('serves initial snapshot and applies GitHub review webhook incrementally', async () => {
@@ -231,5 +233,53 @@ describe('Canopy API & Webhooks', () => {
       watcher.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('prefers explicit tracker PR attachment over legacy branch-name issue key', () => {
+    const legacyDone: RawIssue = {
+      key: 'ENG-10',
+      title: 'Legacy parent issue',
+      url: 'https://linear.app/test/issue/ENG-10',
+      umbrellaKey: 'ENG-1',
+      status: 'Done',
+      completed: true,
+      blocksKeys: [],
+      blockedByKeys: [],
+      linkedPrUrls: ['https://github.com/acme/widget/pull/100'],
+    };
+    const splitChild: RawIssue = {
+      key: 'ENG-20',
+      title: 'Split follow-up issue under new umbrella',
+      url: 'https://linear.app/test/issue/ENG-20',
+      umbrellaKey: 'ENG-2',
+      status: 'In Progress',
+      completed: false,
+      blocksKeys: [],
+      blockedByKeys: [],
+      linkedPrUrls: ['https://github.com/acme/widget/pull/101'],
+    };
+    const issues = [legacyDone, splitChild];
+    const issueByKey = new Map(issues.map((i) => [i.key.toUpperCase(), i]));
+    const issueByPrId = buildIssueByPrIdMap(issues);
+
+    // PR #101 has a legacy branch referencing ENG-10, but ENG-20 explicitly attaches PR #101
+    const attached = resolveIssueForPullRequest(
+      'acme/widget#101',
+      'DEV/ENG-10-SPLIT-WORK SOME TITLE',
+      issueByKey,
+      issueByPrId,
+    );
+    expect(attached.issueKey).toBe('ENG-20');
+    expect(attached.matchedIssue?.umbrellaKey).toBe('ENG-2');
+
+    // PR #102 has no tracker attachment, so it falls back to branch-name matching
+    const fallback = resolveIssueForPullRequest(
+      'acme/widget#102',
+      'DEV/ENG-10-FOLLOWUP SOME TITLE',
+      issueByKey,
+      issueByPrId,
+    );
+    expect(fallback.issueKey).toBe('ENG-10');
+    expect(fallback.matchedIssue?.umbrellaKey).toBe('ENG-1');
   });
 });
